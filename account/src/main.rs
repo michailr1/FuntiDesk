@@ -1,5 +1,11 @@
 use anyhow::{bail, Result};
-use funtidesk_account::{config::Config, mail, registry::UnixRegistry, store::Store, App};
+use funtidesk_account::{
+    config::Config,
+    mail,
+    registry::{KeyRegistry, TcpRegistry, UnixRegistry},
+    store::Store,
+    App,
+};
 use std::sync::Arc;
 
 #[tokio::main]
@@ -17,12 +23,11 @@ async fn main() -> Result<()> {
     }
     let store = Store::open(&config.database, config.key)?;
     let (sender, receiver) = tokio::sync::mpsc::channel(20);
-    let mut app = App::new(
-        store,
-        sender,
-        Arc::new(UnixRegistry(config.registry_socket)),
-        config.trusted_proxies,
-    );
+    let registry: Arc<dyn KeyRegistry> = match config.registry_tcp {
+        Some(addr) => Arc::new(TcpRegistry::new(addr)),
+        None => Arc::new(UnixRegistry(config.registry_socket)),
+    };
+    let mut app = App::new(store, sender, registry, config.trusted_proxies);
     if let Ok(path) = std::env::var("FUNTI_ACCOUNT_TELEGRAM_BRIDGE_KEY_FILE") {
         app = app.with_telegram(funtidesk_account::config::read_key(std::path::Path::new(
             &path,
