@@ -3,7 +3,7 @@ set -euo pipefail
 CFG="client/libs/hbb_common/src/config.rs"
 COMMON="client/src/common.rs"
 grep -Fq 'pub const FUNTIDESK_RENDEZVOUS_SERVER: &str = "desk.funti.cc";' "$CFG"
-grep -Fq 'pub const FUNTIDESK_RELAY_SERVER: &str = "desk.funti.cc";' "$CFG"
+grep -Fq 'pub const FUNTIDESK_RELAY_SERVERS: &[&str] = &["ru.funti.cc", "desk.funti.cc"];' "$CFG"
 grep -Fq 'pub const FUNTIDESK_SERVER_PUBLIC_KEY: &str = "2R3kWM1HR3BMoz3EB6KDmv5SjOKrDEVdrZXRcFWaDg4=";' "$CFG"
 grep -Fq 'format!("{FUNTIDESK_RENDEZVOUS_SERVER}:{RENDEZVOUS_PORT}")' "$CFG"
 grep -Fq 'vec![FUNTIDESK_RENDEZVOUS_SERVER.to_owned()]' "$CFG"
@@ -14,10 +14,16 @@ if grep -Fq 'let trust_key = if key.is_empty()' client/src/client.rs; then
   echo "ERROR: peer handshake still accepts caller-provided trust key override" >&2
   exit 1
 fi
-grep -Fq 'config::FUNTIDESK_RELAY_SERVER.to_owned()' client/src/client.rs
-grep -Fq 'config::FUNTIDESK_RELAY_SERVER.to_owned()' client/src/rendezvous_mediator.rs
-grep -Fq '_relay_server: String' client/src/rendezvous_mediator.rs
-grep -Fq 'let relay_server = config::FUNTIDESK_RELAY_SERVER.to_owned();' client/src/rendezvous_mediator.rs
+# ADR-028: every relay a peer or the rendezvous server names goes through the built-in list.
+grep -Fq 'relay_server = crate::funti_relays::choose(' client/src/client.rs
+grep -Fq 'let Some(peer_relay) = crate::funti_relays::listed(' client/src/client.rs
+grep -Fq 'crate::funti_relays::try_order(&relay_server, config::FUNTIDESK_RELAY_SERVERS, RELAY_PORT)' client/src/client.rs
+grep -Fq 'let Some(relay_server) = crate::funti_relays::listed(' client/src/rendezvous_mediator.rs
+grep -Fq 'crate::funti_relays::choose(' client/src/rendezvous_mediator.rs
+if grep -Fq 'relay_server_rr = rr.relay_server' client/src/client.rs; then
+  echo "ERROR: WebRTC fallback relay is taken from the peer without the relay list" >&2
+  exit 1
+fi
 if grep -Fq 'Config::get_option("relay-server")' client/src/rendezvous_mediator.rs; then
   echo "ERROR: incoming relay path still consults mutable relay-server config" >&2
   exit 1

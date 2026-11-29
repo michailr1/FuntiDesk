@@ -24,6 +24,8 @@ pub mod common;
 /// cbindgen:ignore
 /// FUNTIDESK (ADR-006): family access.
 pub mod funti_family;
+// FUNTIDESK (ADR-028): which of our relays a connection uses.
+pub mod funti_relays;
 /// cbindgen:ignore
 /// FUNTIDESK (ADR-009/010): own account, independent of the upstream API.
 pub mod funti_account;
