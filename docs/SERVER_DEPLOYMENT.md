@@ -100,6 +100,44 @@ Workflow `.github/workflows/server-monitor.yml` (с 2026-10-14) каждые 10 
 
 Ограничения: `udp/21116` (регистрация и heartbeat) этим способом не проверяется; GitHub запускает расписание с задержкой в несколько минут и отключает его, если в репозитории 60 дней нет активности. Запустить проверку вручную: Actions → «Server monitor» → Run workflow.
 
+## Relay на ru.funti.cc (ADR-028)
+
+На `ru.funti.cc` работает только `hbbr`: юнит systemd без Docker, тот же бинарник, что на desk, и только открытый ключ сервера (`infra/funtidesk-ru/funtidesk-hbbr.service`). Приватного ключа и базы на этом хосте нет. Компиляции на сервере нет.
+
+Установка и обновление (root, на `ru.funti.cc`):
+
+```bash
+git -C /opt/funtidesk/repo pull --ff-only || git clone https://github.com/michailr1/FuntiDesk /opt/funtidesk/repo
+cd /opt/funtidesk/repo
+git rev-parse HEAD   # записать в PR
+source infra/funtidesk-server/server-release.env
+tmp=$(mktemp -d)
+curl -fsSL --retry 3 --proto '=https' -o "$tmp/hbbr" \
+  "https://github.com/michailr1/FuntiDesk/releases/download/$FUNTIDESK_SERVER_RELEASE/hbbr"
+echo "$HBBR_SHA256  $tmp/hbbr" | sha256sum -c -
+install -d -m 0755 /opt/funtidesk/bin
+install -m 0755 "$tmp/hbbr" /opt/funtidesk/bin/hbbr
+rm -r "$tmp"
+install -d -m 0755 /etc/systemd/journald.conf.d
+install -m 0644 infra/funtidesk-ru/journald.conf /etc/systemd/journald.conf.d/funtidesk.conf
+systemctl restart systemd-journald
+install -m 0644 infra/funtidesk-ru/funtidesk-hbbr.service /etc/systemd/system/funtidesk-hbbr.service
+systemctl daemon-reload
+systemctl enable --now funtidesk-hbbr
+systemctl restart funtidesk-hbbr   # при обновлении
+```
+
+Несовпадение SHA256 останавливает установку до замены бинарника.
+
+Проверка:
+
+- `systemctl is-active funtidesk-hbbr` — `active`;
+- `journalctl -u funtidesk-hbbr -b | grep 'Key: 2R3kWM1HR3BMoz3EB6KDmv5SjOKrDEVdrZXRcFWaDg4='` — relay принимает только клиентов FuntiDesk;
+- снаружи открыт `tcp/21117`; `21119` (WebSocket) снаружи не доступен;
+- сеанс через relay `ru.funti.cc` между двумя клиентами с поддержкой ADR-028.
+
+Откат: `systemctl disable --now funtidesk-hbbr`; клиенты переходят на relay `desk.funti.cc`. Полное удаление — дополнительно удалить юнит, `/opt/funtidesk/bin/hbbr` и `/etc/systemd/journald.conf.d/funtidesk.conf`, затем `systemctl daemon-reload`.
+
 ## Backup
 
 `scripts/server/backup.sh` создаёт зашифрованный `age`-артефакт persistent `data` и SHA-256 sidecar; plaintext archive не сохраняется как backup-артефакт.
