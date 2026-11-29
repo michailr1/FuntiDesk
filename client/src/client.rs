@@ -115,6 +115,9 @@ pub const VIDEO_QUEUE_SIZE: usize = 120;
 const MAX_DECODE_FAIL_COUNTER: usize = 3;
 /// FUNTIDESK (ADR-028): the relay itself could not be reached, so another one may be tried.
 const RELAY_UNREACHABLE: &str = "Failed to connect to relay server";
+/// FUNTIDESK (ADR-028): with another rendezvous server to ask, do not wait the full
+/// timeout on one that is cut off.
+const FIRST_RENDEZVOUS_TIMEOUT: u64 = 5_000;
 
 pub const LOGIN_MSG_PASSWORD_EMPTY: &str = "Empty Password";
 pub const LOGIN_MSG_PASSWORD_WRONG: &str = "Wrong Password";
@@ -825,7 +828,12 @@ impl Client {
         // into_inner() once the stream is adopted into a connection attempt.
         let mut webrtc_offerer = webrtc_offerer.map(OffererGuard::new);
         let mut start = Instant::now();
-        let mut socket = connect_tcp(&*rendezvous_server, CONNECT_TIMEOUT).await;
+        let first_timeout = if servers.is_empty() {
+            CONNECT_TIMEOUT
+        } else {
+            FIRST_RENDEZVOUS_TIMEOUT
+        };
+        let mut socket = connect_tcp(&*rendezvous_server, first_timeout).await;
         debug_assert!(!servers.contains(&rendezvous_server));
         let rtt = start.elapsed();
         log::debug!("TCP connection establishment time used: {:?}", rtt);

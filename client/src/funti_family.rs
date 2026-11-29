@@ -590,9 +590,16 @@ mod client_side {
         }
     }
 
-    /// ADR-008: one request to the FuntiDesk server over the encrypted
+    /// ADR-028: our rendezvous servers, the preferred one first.
+    async fn pair_servers() -> Vec<String> {
+        let (first, others, _) = crate::get_rendezvous_server(1_000).await;
+        std::iter::once(first).chain(others).collect()
+    }
+
+    /// ADR-008: one request to a FuntiDesk server over the encrypted
     /// channel; the answer is FuntiPairResponse.
     async fn pair_server_request(
+        server: &str,
         msg: hbb_common::rendezvous_proto::RendezvousMessage,
     ) -> hbb_common::ResultType<hbb_common::rendezvous_proto::FuntiPairResponse> {
         use hbb_common::{
@@ -600,7 +607,6 @@ mod client_side {
             rendezvous_proto::rendezvous_message,
             socket_client::{check_port, connect_tcp},
         };
-        let (server, _, _) = crate::get_rendezvous_server(1_000).await;
         let mut conn = connect_tcp(check_port(server, RENDEZVOUS_PORT), CONNECT_TIMEOUT).await?;
         // The code is a secret: never in the clear (fail closed).
         crate::secure_tcp_required(&mut conn, "").await?;
@@ -637,11 +643,24 @@ mod client_side {
             signature: signature.into(),
             ..Default::default()
         });
-        let res = pair_server_request(msg).await?;
-        if res.result.enum_value() != Ok(funti_pair_response::Result::OK) {
-            hbb_common::bail!("server answered {:?}", res.result);
+        // ADR-028: on every server, so the code is found whichever one the other
+        // device can reach. One accepted offer is enough.
+        let mut last_err = None;
+        let mut offered = false;
+        for server in pair_servers().await {
+            match pair_server_request(&server, msg.clone()).await {
+                Ok(res) if res.result.enum_value() == Ok(funti_pair_response::Result::OK) => {
+                    offered = true;
+                }
+                Ok(res) => last_err = Some(format!("server answered {:?}", res.result)),
+                Err(e) => last_err = Some(e.to_string()),
+            }
         }
-        Ok(())
+        if offered {
+            Ok(())
+        } else {
+            hbb_common::bail!("{}", last_err.unwrap_or_else(|| "no FuntiDesk server".to_owned()))
+        }
     }
 
     /// ADR-008: the ID of the computer showing `code`.
@@ -652,15 +671,31 @@ mod client_side {
             code: code.to_owned(),
             ..Default::default()
         });
-        let res = pair_server_request(msg)
-            .await
-            .map_err(|e| format!("funti-family-server-error: {e}"))?;
-        match res.result.enum_value() {
-            Ok(funti_pair_response::Result::OK) if !res.id.is_empty() => Ok(res.id),
-            Ok(funti_pair_response::Result::TOO_MANY_ATTEMPTS) => {
-                Err("funti-family-too-many".to_owned())
+        // ADR-028: the servers in order; a code unknown on one may be on the next.
+        let mut result = Err(LOGIN_MSG_PAIR_FAILED.to_owned());
+        let mut answered = false;
+        let mut server_error = String::new();
+        for server in pair_servers().await {
+            let res = match pair_server_request(&server, msg.clone()).await {
+                Ok(res) => res,
+                Err(e) => {
+                    server_error = format!("funti-family-server-error: {e}");
+                    continue;
+                }
+            };
+            answered = true;
+            match res.result.enum_value() {
+                Ok(funti_pair_response::Result::OK) if !res.id.is_empty() => return Ok(res.id),
+                Ok(funti_pair_response::Result::TOO_MANY_ATTEMPTS) => {
+                    result = Err("funti-family-too-many".to_owned());
+                }
+                _ => {}
             }
-            _ => Err(LOGIN_MSG_PAIR_FAILED.to_owned()),
+        }
+        if answered {
+            result
+        } else {
+            Err(server_error)
         }
     }
 
