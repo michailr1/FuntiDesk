@@ -113,6 +113,8 @@ pub const SEC30: Duration = Duration::from_secs(30);
 const RESTART_REMOTE_DEVICE_GRACE: Duration = Duration::from_secs(5 * 60);
 pub const VIDEO_QUEUE_SIZE: usize = 120;
 const MAX_DECODE_FAIL_COUNTER: usize = 3;
+/// FUNTIDESK (ADR-028): the relay itself could not be reached, so another one may be tried.
+const RELAY_UNREACHABLE: &str = "Failed to connect to relay server";
 
 pub const LOGIN_MSG_PASSWORD_EMPTY: &str = "Empty Password";
 pub const LOGIN_MSG_PASSWORD_WRONG: &str = "Wrong Password";
@@ -1025,9 +1027,13 @@ impl Client {
                             peer_nat_type = ph.nat_type();
                             is_local = ph.is_local();
                             signed_id_pk = ph.pk.into();
-                            // FUNTIDESK R-12: do not trust a rendezvous-provided
-                            // relay hostname to redirect production traffic.
-                            relay_server = config::FUNTIDESK_RELAY_SERVER.to_owned();
+                            // FUNTIDESK R-12 / ADR-028: the rendezvous server picks
+                            // one of our relays; it cannot name any other.
+                            relay_server = crate::funti_relays::choose(
+                                &ph.relay_server,
+                                config::FUNTIDESK_RELAY_SERVERS,
+                                RELAY_PORT,
+                            );
                             peer_addr = AddrMangle::decode(&ph.socket_addr);
                             feedback = ph.feedback;
                             webrtc_sdp_answer = ph.webrtc_sdp_answer;
@@ -1127,11 +1133,20 @@ impl Client {
                         // Keep relay_server for a WebRTC secure-failure fallback: request_relay
                         // coordinates a FRESH uuid via the rendezvous server, so it works even if
                         // the raced create_relay already consumed the original uuid pairing.
-                        let relay_server_rr = rr.relay_server.clone();
+                        // FUNTIDESK R-12 / ADR-028: join the relay the peer chose,
+                        // and only if it is one of ours.
+                        let Some(peer_relay) = crate::funti_relays::listed(
+                            &rr.relay_server,
+                            config::FUNTIDESK_RELAY_SERVERS,
+                            RELAY_PORT,
+                        ) else {
+                            bail!("relay server {:?} is not a FuntiDesk relay", rr.relay_server);
+                        };
+                        let relay_server_rr = peer_relay.clone();
                         let fut = Self::create_relay(
                             &peer,
                             rr.uuid,
-                            config::FUNTIDESK_RELAY_SERVER.to_owned(),
+                            peer_relay,
                             &key,
                             conn_type,
                             my_addr.is_ipv4(),
@@ -1756,8 +1771,47 @@ impl Client {
         Ok(option_pk)
     }
 
-    /// Request a relay connection to the server.
+    /// Request a relay connection, through `relay_server` first and, if that
+    /// relay cannot be reached, through our other relays (ADR-028). A refusal
+    /// by the peer or the rendezvous server is final.
     async fn request_relay(
+        peer: &str,
+        relay_server: String,
+        rendezvous_server: &str,
+        secure: bool,
+        key: &str,
+        token: &str,
+        conn_type: ConnType,
+        switch_code: &str,
+    ) -> ResultType<Stream> {
+        let relays =
+            crate::funti_relays::try_order(&relay_server, config::FUNTIDESK_RELAY_SERVERS, RELAY_PORT);
+        let mut last_err = None;
+        for relay in relays {
+            match Self::request_relay_via(
+                peer,
+                relay.clone(),
+                rendezvous_server,
+                secure,
+                key,
+                token,
+                conn_type,
+                switch_code,
+            )
+            .await
+            {
+                Err(e) if e.to_string() == RELAY_UNREACHABLE => {
+                    log::warn!("FuntiDesk: relay {relay} unreachable, trying the next one");
+                    last_err = Some(e);
+                }
+                res => return res,
+            }
+        }
+        Err(last_err.unwrap_or_else(|| anyhow!("no FuntiDesk relay")))
+    }
+
+    /// Request a relay connection through one relay.
+    async fn request_relay_via(
         peer: &str,
         relay_server: String,
         rendezvous_server: &str,
@@ -1846,7 +1900,7 @@ impl Client {
             CONNECT_TIMEOUT,
         )
         .await
-        .with_context(|| "Failed to connect to relay server")?;
+        .with_context(|| RELAY_UNREACHABLE)?;
         let mut msg_out = RendezvousMessage::new();
         msg_out.set_request_relay(RequestRelay {
             licence_key: key.to_owned(),

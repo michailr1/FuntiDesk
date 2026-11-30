@@ -124,7 +124,10 @@ const CHARS: &[char] = &[
 
 // FUNTIDESK: production infrastructure is build-time pinned and has no upstream fallback.
 pub const FUNTIDESK_RENDEZVOUS_SERVER: &str = "desk.funti.cc";
-pub const FUNTIDESK_RELAY_SERVER: &str = "desk.funti.cc";
+// FUNTIDESK (ADR-028): our relays. The rendezvous server picks one of them
+// (`hbbs -r`); a controller tries the others in this order if it is
+// unreachable. Any other relay is refused.
+pub const FUNTIDESK_RELAY_SERVERS: &[&str] = &["ru.funti.cc", "desk.funti.cc"];
 pub const FUNTIDESK_SERVER_PUBLIC_KEY: &str = "2R3kWM1HR3BMoz3EB6KDmv5SjOKrDEVdrZXRcFWaDg4=";
 pub const RENDEZVOUS_SERVERS: &[&str] = &[FUNTIDESK_RENDEZVOUS_SERVER];
 pub const RS_PUB_KEY: &str = FUNTIDESK_SERVER_PUBLIC_KEY;

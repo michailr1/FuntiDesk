@@ -754,7 +754,7 @@ impl RendezvousMediator {
     async fn create_relay(
         &self,
         socket_addr: Vec<u8>,
-        _relay_server: String,
+        relay_server: String,
         uuid: String,
         server: ServerPtr,
         secure: bool,
@@ -763,9 +763,14 @@ impl RendezvousMediator {
         webrtc_sdp_answer: String,
         meta: ConnectionMeta,
     ) -> ResultType<()> {
-        // FUNTIDESK R-12: relay selection is immutable even if a rendezvous
-        // protocol message carries a different relay hostname.
-        let relay_server = config::FUNTIDESK_RELAY_SERVER.to_owned();
+        // FUNTIDESK R-12 / ADR-028: only one of our relays, whoever named it.
+        let Some(relay_server) = crate::funti_relays::listed(
+            &relay_server,
+            config::FUNTIDESK_RELAY_SERVERS,
+            config::RELAY_PORT,
+        ) else {
+            bail!("relay server {:?} is not a FuntiDesk relay", relay_server);
+        };
         let peer_addr = AddrMangle::decode(&socket_addr);
         log::info!(
             "create_relay requested from {:?}, relay_server: {}, uuid: {}, secure: {}",
@@ -1389,18 +1394,26 @@ impl RendezvousMediator {
         Ok(())
     }
 
-    fn get_relay_server(&self, _provided_by_rendezvous_server: String) -> String {
-        // FUNTIDESK R-12: relay routing is part of the immutable production
-        // infrastructure. Ignore mutable config and any relay host supplied by
-        // rendezvous messages to prevent runtime redirection.
-        config::FUNTIDESK_RELAY_SERVER.to_owned()
+    fn get_relay_server(&self, provided_by_rendezvous_server: String) -> String {
+        // FUNTIDESK R-12 / ADR-028: the rendezvous server picks one of our
+        // relays; mutable config and any other host are ignored.
+        crate::funti_relays::choose(
+            &provided_by_rendezvous_server,
+            config::FUNTIDESK_RELAY_SERVERS,
+            config::RELAY_PORT,
+        )
     }
 
     fn check_relay_request(&self, rr: &RequestRelay, now: Instant) -> ResultType<()> {
         crate::common::check_relay_uuid(&rr.uuid)?;
+        // FUNTIDESK (ADR-028): a controller may fall back to any of our relays.
         if !is_reported_relay(&rr.relay_server, now)
-            && check_port(&rr.relay_server, config::RELAY_PORT)
-                != check_port(self.get_relay_server(String::new()), config::RELAY_PORT)
+            && crate::funti_relays::listed(
+                &rr.relay_server,
+                config::FUNTIDESK_RELAY_SERVERS,
+                config::RELAY_PORT,
+            )
+            .is_none()
         {
             bail!(
                 "relay server {:?} was not offered by this peer",
@@ -1937,6 +1950,15 @@ mod tests {
         assert!(mediator.check_relay_request(&bad_uuid, now).is_err());
         let fallback = request(&mediator.get_relay_server(String::new()), uuid);
         assert!(mediator.check_relay_request(&fallback, now).is_ok());
+        for relay in super::config::FUNTIDESK_RELAY_SERVERS {
+            let ours = request(&format!("{relay}:21117"), uuid);
+            assert!(mediator.check_relay_request(&ours, now).is_ok());
+        }
+        let wrong_port = request(
+            &format!("{}:21118", super::config::FUNTIDESK_RELAY_SERVERS[0]),
+            uuid,
+        );
+        assert!(mediator.check_relay_request(&wrong_port, now).is_err());
         let expired = now + super::REPORTED_RELAY_TTL;
         assert!(mediator.check_relay_request(&reported, expired).is_err());
         // Not at `expired`: an insert that late would purge what parallel tests just reported.
