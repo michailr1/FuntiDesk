@@ -395,7 +395,37 @@ impl Client {
         debug_assert!(peer == interface.get_id());
         interface.update_direct(None);
         interface.update_received(false);
-        match Self::_start(peer, key, token, conn_type, interface.clone()).await {
+        let mut res = Self::_start(peer, key, token, conn_type, interface.clone(), None).await;
+        // FUNTIDESK (ADR-028): a computer may be registered on only some of our servers
+        // (an older version, or one that cannot reach the others). If the first server
+        // does not know it, ask the others in turn.
+        if let Err(err) = &res {
+            let unknown_here = matches!(
+                err.to_string().as_str(),
+                "Remote desktop is offline" | "ID does not exist"
+            );
+            if unknown_here && interface.get_lch().read().unwrap().other_server.is_none() {
+                let (_, others, _) = crate::get_rendezvous_server(1_000).await;
+                for server in others {
+                    log::info!("FuntiDesk: {peer} unknown on the first server, asking {server}");
+                    let forced = Some((server, Vec::new(), true));
+                    let next =
+                        Self::_start(peer, key, token, conn_type, interface.clone(), forced).await;
+                    let next_unknown = matches!(
+                        &next,
+                        Err(e) if matches!(
+                            e.to_string().as_str(),
+                            "Remote desktop is offline" | "ID does not exist"
+                        )
+                    );
+                    if !next_unknown {
+                        res = next;
+                        break;
+                    }
+                }
+            }
+        }
+        match res {
             Err(err) => {
                 let err_str = err.to_string();
                 if err_str.starts_with("Failed") {
@@ -427,6 +457,7 @@ impl Client {
         token: &str,
         conn_type: ConnType,
         interface: impl Interface,
+        server_override: Option<(String, Vec<String>, bool)>,
     ) -> ResultType<(
         (
             Stream,
@@ -477,7 +508,9 @@ impl Client {
         } else {
             (peer, "", key, token)
         };
-        let (rendezvous_server, servers, contained) = if other_server.is_empty() {
+        let (rendezvous_server, servers, contained) = if let Some(forced) = server_override {
+            forced
+        } else if other_server.is_empty() {
             crate::get_rendezvous_server(1_000).await
         } else {
             if other_server == PUBLIC_SERVER {

@@ -2,8 +2,8 @@
 set -euo pipefail
 CFG="client/libs/hbb_common/src/config.rs"
 COMMON="client/src/common.rs"
-# ADR-028: the rendezvous servers are a fixed list; desk first during the transition.
-grep -Fq 'pub const FUNTIDESK_RENDEZVOUS_SERVERS: &[&str] = &["desk.funti.cc", "ru.funti.cc"];' "$CFG"
+# ADR-028: the rendezvous servers are a fixed list, ru first.
+grep -Fq 'pub const FUNTIDESK_RENDEZVOUS_SERVERS: &[&str] = &["ru.funti.cc", "desk.funti.cc"];' "$CFG"
 grep -Fq 'pub const FUNTIDESK_RENDEZVOUS_SERVER: &str = FUNTIDESK_RENDEZVOUS_SERVERS[0];' "$CFG"
 grep -Fq 'pub const RENDEZVOUS_SERVERS: &[&str] = FUNTIDESK_RENDEZVOUS_SERVERS;' "$CFG"
 grep -Fq 'pub const FUNTIDESK_RELAY_SERVERS: &[&str] = &["ru.funti.cc", "desk.funti.cc"];' "$CFG"

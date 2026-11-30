@@ -125,8 +125,8 @@ const CHARS: &[char] = &[
 // FUNTIDESK: production infrastructure is build-time pinned and has no upstream fallback.
 // FUNTIDESK (ADR-028): our rendezvous servers. A computer registers on each of
 // them; a controller asks the first and the next only if the first does not
-// answer. desk stays first while computers registered only there remain.
-pub const FUNTIDESK_RENDEZVOUS_SERVERS: &[&str] = &["desk.funti.cc", "ru.funti.cc"];
+// answer. ru first: computers in Russia often cannot reach desk at all.
+pub const FUNTIDESK_RENDEZVOUS_SERVERS: &[&str] = &["ru.funti.cc", "desk.funti.cc"];
 pub const FUNTIDESK_RENDEZVOUS_SERVER: &str = FUNTIDESK_RENDEZVOUS_SERVERS[0];
 // FUNTIDESK (ADR-028): our relays. The rendezvous server picks one of them
 // (`hbbs -r`); a controller tries the others in this order if it is
@@ -3454,7 +3454,7 @@ mod tests {
         );
         assert_eq!(
             Config::get_rendezvous_servers(),
-            vec!["desk.funti.cc".to_owned(), "ru.funti.cc".to_owned()]
+            vec!["ru.funti.cc".to_owned(), "desk.funti.cc".to_owned()]
         );
     }
 
