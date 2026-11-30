@@ -123,13 +123,17 @@ const CHARS: &[char] = &[
 ];
 
 // FUNTIDESK: production infrastructure is build-time pinned and has no upstream fallback.
-pub const FUNTIDESK_RENDEZVOUS_SERVER: &str = "desk.funti.cc";
+// FUNTIDESK (ADR-028): our rendezvous servers. A computer registers on each of
+// them; a controller asks the first and the next only if the first does not
+// answer. ru first: computers in Russia often cannot reach desk at all.
+pub const FUNTIDESK_RENDEZVOUS_SERVERS: &[&str] = &["ru.funti.cc", "desk.funti.cc"];
+pub const FUNTIDESK_RENDEZVOUS_SERVER: &str = FUNTIDESK_RENDEZVOUS_SERVERS[0];
 // FUNTIDESK (ADR-028): our relays. The rendezvous server picks one of them
 // (`hbbs -r`); a controller tries the others in this order if it is
 // unreachable. Any other relay is refused.
 pub const FUNTIDESK_RELAY_SERVERS: &[&str] = &["ru.funti.cc", "desk.funti.cc"];
 pub const FUNTIDESK_SERVER_PUBLIC_KEY: &str = "2R3kWM1HR3BMoz3EB6KDmv5SjOKrDEVdrZXRcFWaDg4=";
-pub const RENDEZVOUS_SERVERS: &[&str] = &[FUNTIDESK_RENDEZVOUS_SERVER];
+pub const RENDEZVOUS_SERVERS: &[&str] = FUNTIDESK_RENDEZVOUS_SERVERS;
 pub const RS_PUB_KEY: &str = FUNTIDESK_SERVER_PUBLIC_KEY;
 
 pub const RENDEZVOUS_PORT: i32 = 21116;
@@ -1301,7 +1305,10 @@ impl Config {
     pub fn get_rendezvous_servers() -> Vec<String> {
         // FUNTIDESK: do not consult executable name, user options, stored config,
         // or upstream defaults in production.
-        vec![FUNTIDESK_RENDEZVOUS_SERVER.to_owned()]
+        FUNTIDESK_RENDEZVOUS_SERVERS
+            .iter()
+            .map(|server| (*server).to_owned())
+            .collect()
     }
 
     pub fn reset_online() {
@@ -3447,7 +3454,7 @@ mod tests {
         );
         assert_eq!(
             Config::get_rendezvous_servers(),
-            vec![FUNTIDESK_RENDEZVOUS_SERVER.to_owned()]
+            vec!["ru.funti.cc".to_owned(), "desk.funti.cc".to_owned()]
         );
     }
 

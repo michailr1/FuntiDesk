@@ -360,20 +360,41 @@ impl RendezvousMediator {
                 let servers = Config::get_rendezvous_servers();
                 SHOULD_EXIT.store(false, Ordering::SeqCst);
                 MANUAL_RESTARTED.store(false, Ordering::SeqCst);
+                // FUNTIDESK (ADR-028): with several servers each keeps its own registration;
+                // one that fails is retried alone and does not take the others down. A
+                // restart (SHOULD_EXIT) still stops all of them.
+                let independent = servers.len() > 1;
                 for host in servers.clone() {
                     let server = server.clone();
                     let timeout = timeout.clone();
                     futs.push(tokio::spawn(async move {
-                        if let Err(err) = Self::start(server, host).await {
-                            let err = format!("rendezvous mediator error: {err}");
-                            // When user reboot, there might be below error, waiting too long
-                            // (CONNECT_TIMEOUT 18s) will make user think there is bug
-                            if err.contains("10054") || err.contains("11001") {
-                                // No such host is known. (os error 11001)
-                                // An existing connection was forcibly closed by the remote host. (os error 10054): also happens for UDP
-                                *timeout.write().unwrap() = 3000;
+                        loop {
+                            let started = Instant::now();
+                            let mut retry_ms = CONNECT_TIMEOUT;
+                            if let Err(err) = Self::start(server.clone(), host.clone()).await {
+                                let err = format!("rendezvous mediator error: {err}");
+                                // When user reboot, there might be below error, waiting too long
+                                // (CONNECT_TIMEOUT 18s) will make user think there is bug
+                                if err.contains("10054") || err.contains("11001") {
+                                    // No such host is known. (os error 11001)
+                                    // An existing connection was forcibly closed by the remote host. (os error 10054): also happens for UDP
+                                    *timeout.write().unwrap() = 3000;
+                                    retry_ms = 3000;
+                                }
+                                log::error!("{err}");
                             }
-                            log::error!("{err}");
+                            // Subscribe before checking the flag so a restart cannot miss the wait.
+                            let restarted = MANUAL_RESTART_NOTIFY.notified();
+                            if !independent || SHOULD_EXIT.load(Ordering::SeqCst) {
+                                break;
+                            }
+                            let elapsed = started.elapsed().as_millis() as u64;
+                            if elapsed < retry_ms {
+                                wait_for_retry(((retry_ms - elapsed) / 1000) as _, restarted).await;
+                            }
+                            if SHOULD_EXIT.load(Ordering::SeqCst) {
+                                break;
+                            }
                         }
                         // SHOULD_EXIT here is to ensure once one exits, the others also exit.
                         SHOULD_EXIT.store(true, Ordering::SeqCst);

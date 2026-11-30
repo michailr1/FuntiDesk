@@ -2,7 +2,10 @@
 set -euo pipefail
 CFG="client/libs/hbb_common/src/config.rs"
 COMMON="client/src/common.rs"
-grep -Fq 'pub const FUNTIDESK_RENDEZVOUS_SERVER: &str = "desk.funti.cc";' "$CFG"
+# ADR-028: the rendezvous servers are a fixed list, ru first.
+grep -Fq 'pub const FUNTIDESK_RENDEZVOUS_SERVERS: &[&str] = &["ru.funti.cc", "desk.funti.cc"];' "$CFG"
+grep -Fq 'pub const FUNTIDESK_RENDEZVOUS_SERVER: &str = FUNTIDESK_RENDEZVOUS_SERVERS[0];' "$CFG"
+grep -Fq 'pub const RENDEZVOUS_SERVERS: &[&str] = FUNTIDESK_RENDEZVOUS_SERVERS;' "$CFG"
 grep -Fq 'pub const FUNTIDESK_RELAY_SERVERS: &[&str] = &["ru.funti.cc", "desk.funti.cc"];' "$CFG"
 grep -Fq 'pub const FUNTIDESK_SERVER_PUBLIC_KEY: &str = "2R3kWM1HR3BMoz3EB6KDmv5SjOKrDEVdrZXRcFWaDg4=";' "$CFG"
 # ADR-028: the relay on ru.funti.cc checks the same server key as the client pins.
@@ -20,7 +23,14 @@ grep -Fxq "ExecStartPre=/usr/bin/grep -Fqx $PINNED_KEY /opt/funtidesk/data/id_ed
 grep -Fxq 'ExecStartPre=/usr/bin/test -s /opt/funtidesk/data/id_ed25519' "$RU_HBBS"
 grep -Fxq 'ExecStart=/opt/funtidesk/bin/hbbs -r ru.funti.cc:21117 -k _' "$RU_HBBS"
 grep -Fq 'format!("{FUNTIDESK_RENDEZVOUS_SERVER}:{RENDEZVOUS_PORT}")' "$CFG"
-grep -Fq 'vec![FUNTIDESK_RENDEZVOUS_SERVER.to_owned()]' "$CFG"
+python3 - "$CFG" <<'PY2'
+import re, sys
+s = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"pub fn get_rendezvous_servers\(\) -> Vec<String> \{(.*?)\n    \}", s, re.S)
+body = m.group(1) if m else ""
+if "FUNTIDESK_RENDEZVOUS_SERVERS" not in body or "get_option" in body or "CONFIG" in body:
+    raise SystemExit("ERROR: get_rendezvous_servers must return only the built-in list")
+PY2
 grep -Fq 'config::FUNTIDESK_SERVER_PUBLIC_KEY.to_owned()' "$COMMON"
 grep -Fq 'get_rs_pk(config::FUNTIDESK_SERVER_PUBLIC_KEY)' "$COMMON"
 grep -Fq 'get_rs_pk(config::FUNTIDESK_SERVER_PUBLIC_KEY)' client/src/client.rs
