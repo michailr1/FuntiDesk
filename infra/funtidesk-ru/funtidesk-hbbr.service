@@ -1,0 +1,37 @@
+# FUNTIDESK (ADR-028): relay on ru.funti.cc. The binary is the one pinned in
+# infra/funtidesk-server/server-release.env; this host holds only the server's
+# public key (the same as FUNTIDESK_SERVER_PUBLIC_KEY in the client), never
+# its private key. Without the key the relay would accept any client.
+[Unit]
+Description=FuntiDesk relay (hbbr)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=funtidesk-hbbr
+WorkingDirectory=/var/lib/funtidesk-hbbr
+ExecStart=/opt/funtidesk/bin/hbbr -k 2R3kWM1HR3BMoz3EB6KDmv5SjOKrDEVdrZXRcFWaDg4=
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+MemoryMax=200M
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
