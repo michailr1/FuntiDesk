@@ -12,6 +12,13 @@ grep -Fxq "ExecStart=/opt/funtidesk/bin/hbbr -k $PINNED_KEY" "$RU_RELAY" || {
   echo "ERROR: $RU_RELAY must run hbbr with the pinned server public key" >&2
   exit 1
 }
+RU_HBBS="infra/funtidesk-ru/funtidesk-hbbs.service"
+grep -Fxq "ExecStartPre=/usr/bin/grep -Fqx $PINNED_KEY /opt/funtidesk/data/id_ed25519.pub" "$RU_HBBS" || {
+  echo "ERROR: $RU_HBBS must refuse to start with any key but the pinned one" >&2
+  exit 1
+}
+grep -Fxq 'ExecStartPre=/usr/bin/test -s /opt/funtidesk/data/id_ed25519' "$RU_HBBS"
+grep -Fxq 'ExecStart=/opt/funtidesk/bin/hbbs -r ru.funti.cc:21117 -k _' "$RU_HBBS"
 grep -Fq 'format!("{FUNTIDESK_RENDEZVOUS_SERVER}:{RENDEZVOUS_PORT}")' "$CFG"
 grep -Fq 'vec![FUNTIDESK_RENDEZVOUS_SERVER.to_owned()]' "$CFG"
 grep -Fq 'config::FUNTIDESK_SERVER_PUBLIC_KEY.to_owned()' "$COMMON"

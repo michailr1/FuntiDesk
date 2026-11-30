@@ -1,0 +1,40 @@
+# FUNTIDESK (ADR-028): rendezvous server (hbbs) on ru.funti.cc. The binary is
+# the one pinned in infra/funtidesk-server/server-release.env. It runs with the
+# FuntiDesk server key moved from desk (docs/SERVER_DEPLOYMENT.md); it refuses
+# to start without that key or with any other, instead of generating a new one.
+[Unit]
+Description=FuntiDesk rendezvous server (hbbs)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=funtidesk
+Group=funtidesk
+WorkingDirectory=/opt/funtidesk/data
+ExecStartPre=/usr/bin/test -s /opt/funtidesk/data/id_ed25519
+ExecStartPre=/usr/bin/grep -Fqx 2R3kWM1HR3BMoz3EB6KDmv5SjOKrDEVdrZXRcFWaDg4= /opt/funtidesk/data/id_ed25519.pub
+ExecStart=/opt/funtidesk/bin/hbbs -r ru.funti.cc:21117 -k _
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+MemoryMax=200M
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/funtidesk/data
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

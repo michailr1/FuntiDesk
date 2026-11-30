@@ -100,11 +100,11 @@ Workflow `.github/workflows/server-monitor.yml` (с 2026-10-14) каждые 10 
 
 Ограничения: `udp/21116` (регистрация и heartbeat) этим способом не проверяется; GitHub запускает расписание с задержкой в несколько минут и отключает его, если в репозитории 60 дней нет активности. Запустить проверку вручную: Actions → «Server monitor» → Run workflow.
 
-## Relay на ru.funti.cc (ADR-028)
+## Узел подключений ru.funti.cc (ADR-028)
 
-На `ru.funti.cc` работает только `hbbr`: юнит systemd без Docker, тот же бинарник, что на desk, и только открытый ключ сервера (`infra/funtidesk-ru/funtidesk-hbbr.service`). Приватного ключа и базы на этом хосте нет. Компиляции на сервере нет.
+На `ru.funti.cc` работают `hbbs` (сервер ID) и `hbbr` (relay): юниты systemd без Docker (`infra/funtidesk-ru/`), те же закреплённые бинарники, что на desk, компиляции на сервере нет. `hbbs` работает с ключом сервера FuntiDesk, перенесённым с desk, и копией реестра; без этого ключа или с другим юнит не стартует. `hbbr` держит только открытый ключ. `hbbs` и `hbbr` на desk продолжают работать для клиентов, которые знают только desk.
 
-Установка и обновление (root, на `ru.funti.cc`):
+### Бинарники, журнал, пользователь (root, на `ru.funti.cc`)
 
 ```bash
 git -C /opt/funtidesk/repo pull --ff-only || git clone https://github.com/michailr1/FuntiDesk /opt/funtidesk/repo
@@ -112,31 +112,61 @@ cd /opt/funtidesk/repo
 git rev-parse HEAD   # записать в PR
 source infra/funtidesk-server/server-release.env
 tmp=$(mktemp -d)
-curl -fsSL --retry 3 --proto '=https' -o "$tmp/hbbr" \
-  "https://github.com/michailr1/FuntiDesk/releases/download/$FUNTIDESK_SERVER_RELEASE/hbbr"
-echo "$HBBR_SHA256  $tmp/hbbr" | sha256sum -c -
+for bin in hbbs hbbr; do
+  curl -fsSL --retry 3 --proto '=https' -o "$tmp/$bin" \
+    "https://github.com/michailr1/FuntiDesk/releases/download/$FUNTIDESK_SERVER_RELEASE/$bin"
+done
+printf '%s  %s\n' "$HBBS_SHA256" "$tmp/hbbs" "$HBBR_SHA256" "$tmp/hbbr" | sha256sum -c -
 install -d -m 0755 /opt/funtidesk/bin
-install -m 0755 "$tmp/hbbr" /opt/funtidesk/bin/hbbr
+install -m 0755 "$tmp/hbbs" "$tmp/hbbr" /opt/funtidesk/bin/
 rm -r "$tmp"
 install -d -m 0755 /etc/systemd/journald.conf.d
 install -m 0644 infra/funtidesk-ru/journald.conf /etc/systemd/journald.conf.d/funtidesk.conf
 systemctl restart systemd-journald
-install -m 0644 infra/funtidesk-ru/funtidesk-hbbr.service /etc/systemd/system/funtidesk-hbbr.service
-systemctl daemon-reload
-systemctl enable --now funtidesk-hbbr
-systemctl restart funtidesk-hbbr   # при обновлении
+id funtidesk >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin funtidesk
+install -d -m 0700 -o funtidesk -g funtidesk /opt/funtidesk/data
 ```
 
 Несовпадение SHA256 останавливает установку до замены бинарника.
 
+### Перенос ключа и реестра с desk (один раз)
+
+Ключ сервера — секрет: не выводить его в терминал, логи, PR и чат; копировать только между серверами.
+
+1. На desk — согласованная копия реестра без остановки `hbbs` и ключ во временный каталог `0700`:
+   ```bash
+   d=$(mktemp -d); chmod 700 "$d"
+   python3 -I -c 'import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); t=sqlite3.connect(sys.argv[2]); s.backup(t); t.close()' \
+     /opt/funtidesk/data/db_v2.sqlite3 "$d/db_v2.sqlite3"
+   cp /opt/funtidesk/data/id_ed25519 /opt/funtidesk/data/id_ed25519.pub "$d/"
+   ```
+2. Передать три файла на `ru.funti.cc` в `/opt/funtidesk/data/` по SSH (соединение открывается со стороны desk или третьего хоста за пределами РФ), затем на ru:
+   ```bash
+   chown funtidesk:funtidesk /opt/funtidesk/data/*
+   chmod 600 /opt/funtidesk/data/id_ed25519 /opt/funtidesk/data/db_v2.sqlite3
+   chmod 644 /opt/funtidesk/data/id_ed25519.pub
+   grep -Fqx 2R3kWM1HR3BMoz3EB6KDmv5SjOKrDEVdrZXRcFWaDg4= /opt/funtidesk/data/id_ed25519.pub
+   ```
+3. На desk удалить временный каталог: `rm -r "$d"`.
+
+### Запуск и обновление
+
+```bash
+cd /opt/funtidesk/repo
+install -m 0644 infra/funtidesk-ru/funtidesk-hbbs.service infra/funtidesk-ru/funtidesk-hbbr.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now funtidesk-hbbs funtidesk-hbbr
+systemctl restart funtidesk-hbbs funtidesk-hbbr   # при обновлении
+```
+
 Проверка:
 
-- `systemctl is-active funtidesk-hbbr` — `active`;
-- `journalctl -u funtidesk-hbbr -b | grep 'Key: 2R3kWM1HR3BMoz3EB6KDmv5SjOKrDEVdrZXRcFWaDg4='` — relay принимает только клиентов FuntiDesk;
-- снаружи открыт `tcp/21117`; `21119` (WebSocket) снаружи не доступен;
-- сеанс через relay `ru.funti.cc` между двумя клиентами с поддержкой ADR-028.
+- `systemctl is-active funtidesk-hbbs funtidesk-hbbr` — оба `active`;
+- в журнале обоих сервисов `Key: 2R3kWM1HR3BMoz3EB6KDmv5SjOKrDEVdrZXRcFWaDg4=`;
+- снаружи открыты `tcp/21115`, `tcp/21116`, `udp/21116`, `tcp/21117`; `21118` и `21119` (WebSocket) снаружи не доступны;
+- клиент с поддержкой ADR-028 регистрируется на ru, сеанс через relay `ru.funti.cc` между двумя такими клиентами.
 
-Откат: `systemctl disable --now funtidesk-hbbr`; клиенты переходят на relay `desk.funti.cc`. Полное удаление — дополнительно удалить юнит, `/opt/funtidesk/bin/hbbr` и `/etc/systemd/journald.conf.d/funtidesk.conf`, затем `systemctl daemon-reload`.
+Откат: `systemctl disable --now funtidesk-hbbs funtidesk-hbbr`; клиенты с ADR-028 уходят на desk, остальные его и не покидали. Ключ сервера на ru после отката удалить вместе с `/opt/funtidesk/data`. Полное удаление — дополнительно удалить юниты, `/opt/funtidesk/bin/hbbs`, `/opt/funtidesk/bin/hbbr` и `/etc/systemd/journald.conf.d/funtidesk.conf`, затем `systemctl daemon-reload`.
 
 ## Backup
 
