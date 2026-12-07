@@ -1413,7 +1413,7 @@ class _FamilyRow extends StatelessWidget {
   }
 }
 
-enum _DeviceAction { files, camera, terminal, rename, relay, remove }
+enum _DeviceAction { direct, files, camera, terminal, rename, relay, remove }
 
 class _DeviceRow extends StatelessWidget {
   const _DeviceRow(
@@ -1434,6 +1434,9 @@ class _DeviceRow extends StatelessWidget {
 
   void _onAction(BuildContext context, _DeviceAction action, bool forceRelay) {
     switch (action) {
+      case _DeviceAction.direct:
+        connect(context, '${peer.id}@${_directAddress()}');
+        break;
       case _DeviceAction.files:
         connect(context, peer.id, isFileTransfer: true);
         break;
@@ -1483,6 +1486,10 @@ class _DeviceRow extends StatelessWidget {
   bool _forceRelay() => option2bool(kOptionForceAlwaysRelay,
       bind.mainGetPeerOptionSync(id: peer.id, key: kOptionForceAlwaysRelay));
 
+  // FUNTIDESK (ADR-029): saved after a direct connection to this computer.
+  String _directAddress() => bind.mainGetPeerOptionSync(
+      id: peer.id, key: kOptionFuntiDirectAddress);
+
   Widget _menu(BuildContext context) {
     final t = FuntiTokens.of(context);
     final style = TextStyle(fontSize: 14, color: t.text);
@@ -1493,6 +1500,12 @@ class _DeviceRow extends StatelessWidget {
       icon: Icon(Icons.more_horiz_rounded, size: 20, color: t.muted),
       onSelected: (a) => _onAction(context, a, _forceRelay()),
       itemBuilder: (context) => [
+        if (_directAddress().isNotEmpty)
+          PopupMenuItem(
+              value: _DeviceAction.direct,
+              child: Text(
+                  '${translate('funti-direct-connect')} (${_directAddress()})',
+                  style: style)),
         PopupMenuItem(
             value: _DeviceAction.files,
             child: Text(translate('funti-transfer-files-only'), style: style)),

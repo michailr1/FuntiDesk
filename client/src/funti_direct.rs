@@ -24,6 +24,9 @@ pub use rules::source_allowed;
 /// here and in Flutter; any other name would read as "yes".
 pub const OPTION_PUBLIC: &str = "allow-funti-direct-public";
 
+/// Peer option: the last address a direct connection to this computer used.
+pub const OPTION_ADDRESS: &str = "funti-direct-address";
+
 /// Shown when a bare address is typed (no ID to check the computer against).
 pub const NEED_ID: &str = "funti-direct-need-id";
 /// Shown when this computer has no saved key for that ID.
