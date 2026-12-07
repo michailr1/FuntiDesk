@@ -26,6 +26,8 @@ pub mod common;
 pub mod funti_family;
 // FUNTIDESK (ADR-028): which of our relays a connection uses.
 pub mod funti_relays;
+// FUNTIDESK (ADR-029): direct connection to a known computer by address.
+pub mod funti_direct;
 /// cbindgen:ignore
 /// FUNTIDESK (ADR-009/010): own account, independent of the upstream API.
 pub mod funti_account;
