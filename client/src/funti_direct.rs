@@ -19,8 +19,10 @@ use std::sync::Mutex;
 
 pub use rules::source_allowed;
 
-/// Allows direct connections from any address, not only local ones.
-pub const OPTION_PUBLIC: &str = "funti-direct-public";
+/// Allows direct connections from any address, not only local ones. The
+/// `allow-` prefix makes an unset value mean "no" in `option2bool`, both
+/// here and in Flutter; any other name would read as "yes".
+pub const OPTION_PUBLIC: &str = "allow-funti-direct-public";
 
 /// Shown when a bare address is typed (no ID to check the computer against).
 pub const NEED_ID: &str = "funti-direct-need-id";

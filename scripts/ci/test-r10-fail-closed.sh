@@ -41,6 +41,10 @@ if "true," not in lines or "false," in lines:
     raise SystemExit("ERROR: direct listener must request the secure handshake")
 if "crate::funti_direct::accepts(addr.ip())" not in body:
     raise SystemExit("ERROR: direct listener must filter source addresses (ADR-029)")
+d = open("client/src/funti_direct.rs", encoding="utf-8").read()
+# option2bool reads an unset option as "yes" unless its name starts with allow-.
+if 'pub const OPTION_PUBLIC: &str = "allow-' not in d:
+    raise SystemExit("ERROR: the public direct access option must default to off (allow- prefix)")
 PY
 
 echo "R10_FAIL_CLOSED_TEST_OK=true"
