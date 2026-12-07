@@ -5517,9 +5517,7 @@ pub mod peer_online {
         }
     }
 
-    async fn create_online_stream() -> ResultType<Stream> {
-        let (rendezvous_server, _servers, _contained) =
-            crate::get_rendezvous_server(READ_TIMEOUT).await;
+    async fn create_online_stream(rendezvous_server: &str) -> ResultType<Stream> {
         let tmp: Vec<&str> = rendezvous_server.split(":").collect();
         if tmp.len() != 2 {
             bail!("Invalid server address: {}", rendezvous_server);
@@ -5532,10 +5530,46 @@ pub mod peer_online {
         connect_tcp(online_server, CONNECT_TIMEOUT).await
     }
 
+    /// FUNTIDESK (ADR-028): a computer registers on each of our servers on its
+    /// own and may be on only some of them (from Russia only `ru`). Asking one
+    /// server showed it offline while a connection, which tries every server,
+    /// went through. Every server is asked at once; online on any is online.
     async fn query_online_states_(
         ids: &Vec<String>,
         timeout: std::time::Duration,
     ) -> ResultType<(Vec<String>, Vec<String>)> {
+        let (first, others, _) = crate::get_rendezvous_server(READ_TIMEOUT).await;
+        let servers: Vec<String> = std::iter::once(first).chain(others).collect();
+        let answers = hbb_common::futures::future::join_all(
+            servers
+                .iter()
+                .map(|server| query_online_states_on(server, ids, timeout)),
+        )
+        .await;
+        let mut answered = false;
+        let mut online = std::collections::HashSet::new();
+        for (server, answer) in servers.iter().zip(answers) {
+            match answer {
+                Ok(ids) => {
+                    answered = true;
+                    online.extend(ids);
+                }
+                Err(e) => log::debug!("query onlines on {server}: {e}"),
+            }
+        }
+        if !answered {
+            // As before: no server reachable shows everyone offline.
+            return Ok((vec![], ids.clone()));
+        }
+        Ok(ids.iter().cloned().partition(|id| online.contains(id)))
+    }
+
+    /// The IDs `server` reports online.
+    async fn query_online_states_on(
+        server: &str,
+        ids: &Vec<String>,
+        timeout: std::time::Duration,
+    ) -> ResultType<Vec<String>> {
         let mut msg_out = RendezvousMessage::new();
         msg_out.set_online_request(OnlineRequest {
             id: Config::get_id(),
@@ -5543,21 +5577,12 @@ pub mod peer_online {
             ..Default::default()
         });
 
-        let mut socket = match create_online_stream().await {
-            Ok(s) => s,
-            Err(e) => {
-                log::debug!("Failed to create peers online stream, {e}");
-                return Ok((vec![], ids.clone()));
-            }
-        };
+        let mut socket = create_online_stream(server).await?;
         // TODO: Use long connections to avoid socket creation
         // If we use a Arc<Mutex<Option<FramedStream>>> to hold and reuse the previous socket,
         // we may face the following error:
         // An established connection was aborted by the software in your host machine. (os error 10053)
-        if let Err(e) = socket.send(&msg_out).await {
-            log::debug!("Failed to send peers online states query, {e}");
-            return Ok((vec![], ids.clone()));
-        }
+        socket.send(&msg_out).await?;
         // Retry for 2 times to get the online response
         for _ in 0..2 {
             if let Some(msg_in) =
@@ -5577,17 +5602,14 @@ pub mod peer_online {
                             );
                         }
                         let mut onlines = Vec::new();
-                        let mut offlines = Vec::new();
                         for i in 0..ids.len() {
                             // bytes index from left to right
                             let bit_value = 0x01 << (7 - i % 8);
                             if (states[i / 8] & bit_value) == bit_value {
                                 onlines.push(ids[i].clone());
-                            } else {
-                                offlines.push(ids[i].clone());
                             }
                         }
-                        return Ok((onlines, offlines));
+                        return Ok(onlines);
                     }
                     _ => {
                         // ignore
