@@ -831,10 +831,18 @@ class _ConnectCardState extends State<_ConnectCard> {
         p.hostname.toLowerCase().contains(q));
   }
 
-  /// Accepts an ID or the name of a known device.
+  /// Accepts an ID or the name of a known device, either one optionally
+  /// followed by `@<address>` for a direct connection (ADR-029).
   String? _resolve(String text) {
     final raw = text.trim();
     if (raw.isEmpty) return null;
+    final at = raw.indexOf('@');
+    if (at >= 0) {
+      final address = raw.substring(at + 1).trim();
+      if (at == 0 || address.isEmpty || address.contains('@')) return null;
+      final id = _resolve(raw.substring(0, at));
+      return id == null ? null : '$id@$address';
+    }
     final compact = raw.replaceAll(' ', '');
     if (RegExp(r'^\d+$').hasMatch(compact)) return compact;
     final q = raw.toLowerCase();
