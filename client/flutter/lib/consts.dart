@@ -101,6 +101,8 @@ const String kOptionEnableRecordSession = "enable-record-session";
 const String kOptionDirectServer = "direct-server";
 // FUNTIDESK (ADR-029): direct access also from public addresses.
 const String kOptionFuntiDirectPublic = "allow-funti-direct-public";
+// FUNTIDESK (ADR-029): peer option, the last direct address used.
+const String kOptionFuntiDirectAddress = "funti-direct-address";
 const String kOptionDirectAccessPort = "direct-access-port";
 const String kOptionAllowAutoDisconnect = "allow-auto-disconnect";
 const String kOptionAutoDisconnectTimeout = "auto-disconnect-timeout";

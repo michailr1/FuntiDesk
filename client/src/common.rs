@@ -2485,6 +2485,8 @@ pub fn apply_funtidesk_security_policy() {
         defaults.insert(keys::OPTION_DIRECT_SERVER.to_owned(), "Y".to_owned());
     }
     funti_drop_stale_udp_choice();
+    // FUNTIDESK ADR-029: `<ID>@<address>` entries from the first direct release.
+    config::PeerConfig::funti_fold_address_entries();
 }
 
 // FUNTIDESK ADR-004: a stored disable-udp = "N" from before the TCP default

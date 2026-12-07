@@ -290,6 +290,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("funti-direct-public", "Allow direct access from the internet (not only the local network and Tailscale)"),
         ("funti-direct-need-id", "For a direct connection, type the computer ID and the address: ID@address, for example 123456789@192.168.1.10"),
         ("funti-direct-no-key", "A direct connection to this computer is not possible yet: connect to it once through the FuntiDesk server, then its direct address will work."),
+        ("funti-direct-connect", "Connect directly"),
         ("funti-family-removed-here", "\"{}\" was removed here. That computer did not answer: there you stay in the family until it removes you."),
         ("funti-family-removed-both", "\"{}\" is no longer in the family, on both sides."),
         ("funti-family-about", "Family members connect to each other without a password or confirmation. Only a call has to be answered."),

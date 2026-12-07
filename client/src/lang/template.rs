@@ -774,6 +774,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("funti-direct-public", ""),
         ("funti-direct-need-id", ""),
         ("funti-direct-no-key", ""),
+        ("funti-direct-connect", ""),
         ("funti-family-removed-here", ""),
         ("funti-family-removed-both", ""),
         ("funti-family-about", ""),

@@ -524,6 +524,11 @@ impl Client {
             log::info!("FuntiDesk: direct connection to {peer} at {addr}");
             let mut conn = connect_tcp_local(addr, None, CONNECT_TIMEOUT).await?;
             let pk = Self::secure_connection(peer, signed_id_pk, key, &mut conn).await?;
+            // Shown as "Connect directly" in this computer's menu.
+            interface.get_lch().write().unwrap().set_option(
+                crate::funti_direct::OPTION_ADDRESS.to_owned(),
+                other_server.to_owned(),
+            );
             return Ok(((conn, true, pk, None, "TCP"), (0, "".to_owned()), false));
         }
         let (rendezvous_server, servers, contained) = if let Some(forced) = server_override {

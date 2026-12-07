@@ -2061,7 +2061,10 @@ impl PeerConfig {
         if let Err(err) = store_path(Self::path(id), config) {
             log::error!("Failed to store config: {}", err);
         }
-        NEW_STORED_PEER_CONFIG.lock().unwrap().insert(id.to_owned());
+        NEW_STORED_PEER_CONFIG
+            .lock()
+            .unwrap()
+            .insert(Self::funti_peer_id(id).to_owned());
     }
 
     pub fn get_trusted_device_v2(id: &str) -> crate::ResultType<String> {
@@ -2092,7 +2095,59 @@ impl PeerConfig {
         Self::path_for_app(&app_name, id)
     }
 
+    /// FUNTIDESK (ADR-029): `<ID>@<address>` is a route to the computer `<ID>`,
+    /// not another computer: settings, password and name are those of `<ID>`.
+    /// FuntiDesk has no other rendezvous servers (R-12) for `@` to name.
+    pub fn funti_peer_id(id: &str) -> &str {
+        match id.split_once('@') {
+            Some((real, _)) if !real.is_empty() => real,
+            _ => id,
+        }
+    }
+
+    /// FUNTIDESK (ADR-029): entries saved as `<ID>@<address>` by the first
+    /// release with direct connections fold into `<ID>`: a password kept only
+    /// there moves over, and the entry goes.
+    pub fn funti_fold_address_entries() {
+        let Ok(entries) = fs::read_dir(Config::path(PEERS)) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("toml") {
+                continue;
+            }
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let id = match stem.strip_prefix("base64_") {
+                Some(enc) => match base64::decode(enc, base64::Variant::Original)
+                    .ok()
+                    .and_then(|b| String::from_utf8(b).ok())
+                {
+                    Some(id) => id,
+                    None => continue,
+                },
+                None => stem.to_owned(),
+            };
+            let real = Self::funti_peer_id(&id);
+            if real == id {
+                continue;
+            }
+            if let Ok(old) = confy::load_path::<PeerConfig>(&path) {
+                let (password, _, _) = decrypt_vec_or_original(&old.password, PASSWORD_ENC_VERSION);
+                let mut main = PeerConfig::load(real);
+                if main.password.is_empty() && !password.is_empty() {
+                    main.password = password;
+                    main.store(real);
+                }
+            }
+            fs::remove_file(&path).ok();
+        }
+    }
+
     fn path_for_app(app_name: &str, id: &str) -> PathBuf {
+        let id = Self::funti_peer_id(id);
         // If the id contains invalid chars, encode it.
         let forbidden_paths = Regex::new(r".*[<>:/\\|\?\*].*");
         let path: PathBuf;
@@ -3259,6 +3314,18 @@ impl Status {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn funti_address_route_shares_the_peer_entry() {
+        assert_eq!(PeerConfig::funti_peer_id("1627400601@100.71.185.105"), "1627400601");
+        assert_eq!(PeerConfig::funti_peer_id("1627400601@host.lan:21118"), "1627400601");
+        assert_eq!(PeerConfig::funti_peer_id("1627400601"), "1627400601");
+        assert_eq!(PeerConfig::funti_peer_id("@x"), "@x");
+        assert_eq!(
+            PeerConfig::path_for_app("FuntiDesk", "1627400601@100.71.185.105:21118"),
+            PeerConfig::path_for_app("FuntiDesk", "1627400601")
+        );
+    }
+
     use super::{permanent_password::PERMANENT_PASSWORD_ENC_VERSION, *};
 
     static CONFIG_STATE_TEST_LOCK: Mutex<()> = Mutex::new(());
