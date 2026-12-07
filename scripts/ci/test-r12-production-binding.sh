@@ -44,6 +44,8 @@ grep -Fq 'let Some(peer_relay) = crate::funti_relays::listed(' client/src/client
 grep -Fq 'crate::funti_relays::try_order(&relay_server, config::FUNTIDESK_RELAY_SERVERS, RELAY_PORT)' client/src/client.rs
 grep -Fq 'let Some(relay_server) = crate::funti_relays::listed(' client/src/rendezvous_mediator.rs
 grep -Fq 'crate::funti_relays::choose(' client/src/rendezvous_mediator.rs
+# ADR-028: online state is asked of every server (a computer may be on only some).
+grep -Fq '.map(|server| query_online_states_on(server, ids, timeout))' client/src/client.rs
 if grep -Fq 'relay_server_rr = rr.relay_server' client/src/client.rs; then
   echo "ERROR: WebRTC fallback relay is taken from the peer without the relay list" >&2
   exit 1
