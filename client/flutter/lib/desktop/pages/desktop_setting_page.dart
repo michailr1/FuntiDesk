@@ -1631,6 +1631,12 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
     return [
       _OptionCheckBox(context, 'Enable direct IP access', kOptionDirectServer,
           update: update, enabled: !locked),
+      // FUNTIDESK (ADR-029): by default only the local network and Tailscale.
+      _OptionCheckBox(context, 'funti-direct-public', kOptionFuntiDirectPublic,
+          update: update,
+          enabled: !locked &&
+              option2bool(kOptionDirectServer,
+                  bind.mainGetOptionSync(key: kOptionDirectServer))),
       () {
         // Simple temp wrapper for PR check
         tmpWrapper() {

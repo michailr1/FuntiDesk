@@ -1496,6 +1496,12 @@ async fn direct_server(server: ServerPtr) {
                 continue;
             }
             if let Ok(Ok((stream, addr))) = hbb_common::timeout(1000, l.accept()).await {
+                // FUNTIDESK (ADR-029): only this machine, the local network and
+                // Tailscale, unless connections from the internet are allowed.
+                if !crate::funti_direct::accepts(addr.ip()) {
+                    log::info!("direct access from {} refused: not a local address", addr);
+                    continue;
+                }
                 stream.set_nodelay(true).ok();
                 log::info!("direct access from {}", addr);
                 let local_addr = stream
@@ -1508,7 +1514,8 @@ async fn direct_server(server: ServerPtr) {
                             server,
                             hbb_common::Stream::from(stream, local_addr),
                             addr,
-                            false,
+                            // FUNTIDESK R-10 / ADR-029: the same signed, encrypted handshake.
+                            true,
                             ConnectionMeta::default(), // Direct connections don't have server-side user context.
                         )
                         .await

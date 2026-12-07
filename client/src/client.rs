@@ -472,6 +472,11 @@ impl Client {
         if config::is_incoming_only() && !is_switch_sides_back(conn_type, &interface).await {
             bail!("Incoming only mode");
         }
+        // FUNTIDESK (ADR-029): a bare address gives nothing to check the computer
+        // against; a direct connection is typed as `<ID>@<address>`.
+        if hbb_common::is_ip_str(peer) || hbb_common::is_domain_port_str(peer) {
+            bail!(crate::funti_direct::NEED_ID);
+        }
         // to-do: remember the port for each peer, so that we can retry easier
         if hbb_common::is_ip_str(peer) {
             return Ok((
@@ -508,6 +513,19 @@ impl Client {
         } else {
             (peer, "", key, token)
         };
+        // FUNTIDESK (ADR-029): `<ID>@<address>` is a direct connection to that
+        // computer, verified by its key saved from an earlier session through our
+        // server. Other rendezvous servers do not exist for FuntiDesk (R-12).
+        if !other_server.is_empty() && server_override.is_none() {
+            let Some(signed_id_pk) = crate::funti_direct::recall(peer) else {
+                bail!(crate::funti_direct::NO_KEY);
+            };
+            let addr = check_port(other_server, RELAY_PORT + 1);
+            log::info!("FuntiDesk: direct connection to {peer} at {addr}");
+            let mut conn = connect_tcp_local(addr, None, CONNECT_TIMEOUT).await?;
+            let pk = Self::secure_connection(peer, signed_id_pk, key, &mut conn).await?;
+            return Ok(((conn, true, pk, None, "TCP"), (0, "".to_owned()), false));
+        }
         let (rendezvous_server, servers, contained) = if let Some(forced) = server_override {
             forced
         } else if other_server.is_empty() {
@@ -1809,6 +1827,9 @@ impl Client {
                 picked,
             },
         )?;
+        // FUNTIDESK (ADR-029): the server-signed key of this computer, checked
+        // just now, allows a direct connection to it later without the server.
+        crate::funti_direct::remember(peer_id, &signed_id_pk);
         Ok(option_pk)
     }
 
@@ -4856,7 +4877,14 @@ pub async fn handle_hash(
     lc.write().unwrap().funti_family_proof = Vec::new();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if password.is_empty() {
-        let host_id = lc.read().unwrap().id.clone();
+        // FUNTIDESK (ADR-029): for `<ID>@<address>` the family knows the ID.
+        let host_id = {
+            let lc = lc.read().unwrap();
+            match lc.other_server.as_ref() {
+                Some((real_id, _, _)) => real_id.clone(),
+                None => lc.id.clone(),
+            }
+        };
         if let Some((sig, _)) = crate::funti_family::request_sign(
             crate::funti_family::KIND_LOGIN,
             &hash.challenge,

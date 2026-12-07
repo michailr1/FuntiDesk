@@ -80,7 +80,7 @@ WebRTC (upstream 1.5.0) выключен в коде: по умолчанию о
 
 | Опция / поведение | Clean-install значение | Пользователь может менять? | Причина |
 |---|---|---|---|
-| `direct-server` | выключен (upstream default) | Да | Функциональность direct-IP доступа восстановлена |
+| `direct-server` | включён, только локальные сети и Tailscale (ADR-029); публичные адреса — опция `allow-funti-direct-public`, выключена | Да | Прямое подключение `ID@адрес` к известному компьютеру с проверкой сохранённого подписанного ключа |
 | `enable-lan-discovery` | включён (upstream default) | Да | LAN discovery входит в функциональность клиента |
 | `allow-remote-config-modification` | выключен (upstream default) | Да | Опция управляется пользователем, без hard-политики |
 | insecure TLS fallback | выключен (upstream default) | Да | Опция управляется пользователем |
