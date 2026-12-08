@@ -4,7 +4,8 @@ name: iOS IPA
 # Same path as upstream flutter-build.yml (build-rustdesk-ios), arm64 only,
 # WITHOUT code signing: no signing secrets in the repository. The owner signs
 # the IPA with their own Apple developer certificate and installs it on their
-# device. Kept as a workflow artifact only — no release is published.
+# device. Published as a pre-release with a direct .ipa link, never as
+# "latest" (the latest release is the Windows one used by install.ps1).
 
 on:
   workflow_dispatch:
@@ -20,7 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  # FUNTIDESK: publishes the iOS test pre-release (never "latest").
+  contents: write
 
 env:
   RUST_VERSION: "1.75"
@@ -90,6 +92,8 @@ jobs:
   ios-arm64:
     needs: bridge
     runs-on: macos-15
+    permissions:
+      contents: write
     timeout-minutes: 180
     defaults:
       run:
@@ -184,6 +188,17 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish iOS test pre-release
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="funtidesk-ios-${GITHUB_SHA::12}"
+          notes="Тестовая сборка iOS-клиента FuntiDesk (arm64), коммит ${GITHUB_SHA}. Без подписи: подпишите своим сертификатом и установите вручную. Не для распространения."
+          gh release create "$tag" dist/FuntiDesk-ios-arm64-unsigned.ipa dist/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "iOS arm64 — FuntiDesk (тестовая сборка ${GITHUB_SHA::12}, без подписи)" \
+            --notes "$notes" --prerelease --latest=false
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: failure()
