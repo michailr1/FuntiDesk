@@ -38,7 +38,8 @@ class SettingsPage extends StatefulWidget implements PageShape {
   State<SettingsPage> createState() => _SettingsState();
 }
 
-const url = 'https://rustdesk.com/';
+// FUNTIDESK: own product website instead of rustdesk.com.
+const url = 'https://desk.funti.cc/';
 
 enum KeepScreenOn {
   never,
@@ -1064,9 +1065,10 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                   await launchUrl(Uri.parse(url));
                 },
                 title: Text(translate("Version: ") + version),
+                // FUNTIDESK: show own site instead of rustdesk.com.
                 value: Padding(
                   padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text('rustdesk.com',
+                  child: Text('desk.funti.cc',
                       style: TextStyle(
                         decoration: TextDecoration.underline,
                       )),
@@ -1096,12 +1098,19 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                   child: Text(_myId),
                 ),
                 leading: Icon(Icons.perm_identity)),
+            // FUNTIDESK: FuntiDesk links instead of rustdesk.com/privacy.html (matches desktop About, ADR-003).
             SettingsTile(
-              title: Text(translate("Privacy Statement")),
+              title: Text(translate('funti-about-telegram')),
               onPressed: (context) =>
-                  launchUrlString('https://rustdesk.com/privacy.html'),
-              leading: Icon(Icons.privacy_tip),
-            )
+                  launchUrlString('https://t.me/funtidesk'),
+              leading: Icon(Icons.send_outlined),
+            ),
+            SettingsTile(
+              title: Text(translate('funti-about-source')),
+              onPressed: (context) =>
+                  launchUrlString('https://github.com/michailr1/FuntiDesk'),
+              leading: Icon(Icons.code),
+            ),
           ],
         ),
       ],
@@ -1212,12 +1221,13 @@ void showAbout(OverlayDialogManager dialogManager) {
         Text('Version: $version'),
         InkWell(
             onTap: () async {
-              const url = 'https://rustdesk.com/';
+              // FUNTIDESK: own product website instead of rustdesk.com.
+              const url = 'https://desk.funti.cc/';
               await launchUrl(Uri.parse(url));
             },
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text('rustdesk.com',
+              child: Text('desk.funti.cc',
                   style: TextStyle(
                     decoration: TextDecoration.underline,
                   )),
