@@ -12,10 +12,25 @@ try { target = decodeURIComponent(location.hash.slice(1)); } catch { /* Invalid 
 if (/^[0-9]{6,16}$/.test(target)) $('peer-id').value = target;
 if (location.hash) history.replaceState(null, '', location.pathname+location.search);
 function stop(preserveReload = false) { recovery?.clear(preserveReload); $('password').value = ''; active?.close(); active = null; phone.sync(); files?.close(); files?.sync(); $('connect').disabled = false; $('disconnect').disabled = true; }
+function monitorVideo(session) {
+  const line = document.createElement('small');
+  $(phone.enabled ? 'phone-state' : 'status').after(line);
+  session.stats.sample(performance.now());
+  const timer = setInterval(() => {
+    const rates = session.stats.sample(performance.now());
+    if (!rates || !session.firstFrame || active !== session) return;
+    line.textContent = 'VP9 · ' + canvas.width + '×' + canvas.height +
+      ' · ' + rates.fps.toFixed(1) + ' FPS · ' + rates.mbps.toFixed(2) + ' Mbit/s';
+  }, 1000);
+  session.onStatsStop = () => { clearInterval(timer); line.remove(); };
+}
 async function connect(id, password) {
   const session = new Session(canvas, (text) => { if (active === session) { $('status').textContent = text; phone.sync(); files?.sync(); } });
   session.onFilePermission = () => files?.sync();
-  if (recovery) session.onFirstFrame = () => recovery.ready();
+  session.onFirstFrame = () => {
+    recovery?.ready();
+    if (active === session) monitorVideo(session);
+  };
   if (phone.enabled) session.onCursor = (point) => phone.remoteCursor(point);
   if (phone.enabled) session.onScreen = () => { phone.cursor = { x: canvas.width / 2, y: canvas.height / 2 }; phone.layout(); };
   active = session; $('connect').disabled = true; $('disconnect').disabled = false;
