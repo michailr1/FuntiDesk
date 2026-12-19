@@ -1,3 +1,4 @@
+import { VideoStats } from './video-stats.js';
 import {t, language} from './i18n.js';
 import { Socket } from './socket.js';
 import { ready, wire, rendezvous, SERVER_KEY, handshake, passwordProof, wipe } from './protocol.js';
@@ -5,6 +6,7 @@ import { ready, wire, rendezvous, SERVER_KEY, handshake, passwordProof, wipe } f
 const ORIGIN = 'wss://desk.funti.cc';
 export class Session {
   constructor(canvas, onState) {
+    this.stats = new VideoStats();
     this.canvas = canvas; this.onState = onState; this.closed = false;
     this.sockets = []; this.keys = null; this.decoder = null; this.connected = false; this.firstFrame = false;
     this.keyboard = null; this.filesAllowed = null; this.screen = { x: 0, y: 0 }; this.pendingFrames = 0;
@@ -80,6 +82,7 @@ export class Session {
     for (const frame of video.vp9s.frames) {
       if (!frame.data?.length || !Number.isSafeInteger(Number(frame.pts || 0))) throw new Error('invalid_video');
       this.pendingFrames++;
+      this.stats.bytes += frame.data.length;
       this.decoder.decode(new EncodedVideoChunk({ type: frame.key ? 'key' : 'delta', timestamp: Number(frame.pts || 0) * 1000, data: frame.data }));
     }
   }
@@ -92,6 +95,7 @@ export class Session {
       this.canvas.width = w; this.canvas.height = h;
       if (resized) this.onScreen?.();
       this.canvas.getContext('2d', { alpha: false }).drawImage(frame, 0, 0);
+      this.stats.draws++;
       if (!this.firstFrame) this.onFirstFrame?.();
       this.firstFrame = true;
       if (--this.pendingFrames === 0) this.socket.send({ misc: { video_received: true } });
@@ -110,6 +114,7 @@ export class Session {
   fail(code) { this.failure = code; this.close(); this.onState(errorText(code)); }
   close() {
     if (this.closed) return;
+    this.onStatsStop?.();
     this.closed = true; this.connected = false; this.filesAllowed = false; this.onFilePermission?.(); this.keyboard = false;
     for (const socket of this.sockets) socket.close();
     if (this.decoder && this.decoder.state !== 'closed') this.decoder.close();
