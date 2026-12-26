@@ -1,19 +1,7 @@
-name: iOS IPA
-
-# FUNTIDESK: test build of the iOS client (owner request 2026-12-06).
-# Same path as upstream flutter-build.yml (build-rustdesk-ios), arm64 only,
-# WITHOUT code signing: no signing secrets in the repository. The owner signs
-# the IPA with their own Apple developer certificate and installs it on their
-# device. Kept as a workflow artifact only — no release is published.
-
+name: macOS Intel file manager build
+# Isolated build verification. No publishing or signing credentials.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - claude/ios-ipa
-    paths:
-      - ".github/workflows/ios-ipa.yml"
-      - "client/**"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -87,9 +75,9 @@ jobs:
             client/flutter/macos/Runner/bridge_generated.h
             client/flutter/ios/Runner/bridge_generated.h
 
-  ios-arm64:
+  macos-intel:
     needs: bridge
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 180
     defaults:
       run:
@@ -107,7 +95,11 @@ jobs:
         run: bash scripts/ci/test-funtidesk-product-identity.sh
 
       - name: Install dependencies
-        run: brew install nasm yasm
+        run: |
+          brew install llvm yasm
+          curl --retry 3 -fsSL https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip -o "$RUNNER_TEMP/nasm.zip"
+          unzip -q "$RUNNER_TEMP/nasm.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nasm-2.16.03" >> "$GITHUB_PATH"
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
@@ -130,14 +122,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ github.workspace }}/vcpkg-bincache
-          key: vcpkg-bin-arm64-ios-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('client/vcpkg.json') }}
-          restore-keys: vcpkg-bin-arm64-ios-${{ env.VCPKG_COMMIT_ID }}-
+          key: vcpkg-bin-x64-osx-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('client/vcpkg.json') }}
+          restore-keys: vcpkg-bin-x64-osx-${{ env.VCPKG_COMMIT_ID }}-
 
       - name: Install vcpkg dependencies
         run: |
           exec > >(tee -a "$GITHUB_WORKSPACE/ci-log.txt") 2>&1
           mkdir -p "$GITHUB_WORKSPACE/vcpkg-bincache"
-          if ! "$VCPKG_ROOT/vcpkg" install --triplet arm64-ios --x-install-root="$VCPKG_ROOT/installed"; then
+          if ! "$VCPKG_ROOT/vcpkg" install --triplet x64-osx --x-install-root="$VCPKG_ROOT/installed"; then
             find "${VCPKG_ROOT}/" -name "*.log" | while read -r f; do echo "$f:"; cat "$f"; done
             exit 1
           fi
@@ -149,46 +141,35 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
         with:
-          toolchain: ${{ env.RUST_VERSION }}
-          targets: aarch64-apple-ios
+          toolchain: "1.81"
+          targets: x86_64-apple-darwin
           components: rustfmt
 
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
           workspaces: client
-          prefix-key: funtidesk-ios
-          key: aarch64-apple-ios
+          prefix-key: funtidesk-macos
+          key: x86_64-apple-darwin
 
-      - name: Build FuntiDesk library
+      - name: Compile desktop and package test artifact
         run: |
-          exec > >(tee -a "$GITHUB_WORKSPACE/ci-log.txt") 2>&1
-          cargo build --locked --features flutter,hwcodec --release --target aarch64-apple-ios --lib
-
-      - name: Build unsigned IPA
-        run: |
-          exec > >(tee -a "$GITHUB_WORKSPACE/ci-log.txt") 2>&1
+          export MACOSX_DEPLOYMENT_TARGET=10.14
+          cargo build --locked --features flutter,hwcodec,unix-file-copy-paste --release
+          cp target/release/liblibrustdesk.dylib target/release/librustdesk.dylib
           cd flutter
           flutter pub get
-          flutter build ios --release --no-codesign
-          rm -rf ../../dist && mkdir -p ../../dist/Payload
-          cp -R build/ios/iphoneos/Runner.app ../../dist/Payload/
+          FLUTTER_XCODE_ARCHS=x86_64 FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES FLUTTER_XCODE_CODE_SIGNING_ALLOWED=NO flutter build macos --release
+          apps=(build/macos/Build/Products/Release/*.app)
+          test -d "${apps[0]}"
+          cp ../target/release/service "${apps[0]}/Contents/MacOS/"
+          mkdir -p ../../dist
+          ditto -c -k --keepParent "${apps[0]}" ../../dist/FuntiDesk-macOS-x86_64-test.zip
           cd ../../dist
-          zip -qry FuntiDesk-ios-arm64-unsigned.ipa Payload
-          rm -rf Payload
-          shasum -a 256 FuntiDesk-ios-arm64-unsigned.ipa > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          shasum -a 256 FuntiDesk-macOS-x86_64-test.zip > SHA256SUMS.txt
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: funtidesk-ios-arm64-unsigned-${{ github.sha }}
+          name: macos-x86_64-test-${{ github.sha }}
           path: dist/
           if-no-files-found: error
-          retention-days: 30
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: failure()
-        with:
-          name: ios-ci-log-${{ github.sha }}
-          path: ci-log.txt
-          if-no-files-found: ignore
           retention-days: 14
