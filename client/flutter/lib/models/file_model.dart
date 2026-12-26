@@ -106,6 +106,7 @@ class FileModel {
   }
 
   Future<void> onReady() async {
+    funtiThumbs.resetSession();
     fileFetcher.beginRemoteSession();
     await evtLoop.onReady();
     if (!isWeb) await localController.onReady();
@@ -113,6 +114,7 @@ class FileModel {
   }
 
   Future<void> close() async {
+    funtiThumbs.resetSession();
     await evtLoop.close();
     zipReader.reset();
     parent.target?.dialogManager.dismissAll();
@@ -359,16 +361,6 @@ class FileModel {
   }
 }
 
-// FUNTIDESK (ADR-017): pictures that get a preview, as on the other side.
-const funtiThumbMaxFileSize = 50 * 1024 * 1024;
-const _funtiPictureExtensions = {'jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'};
-
-bool funtiIsPicture(String name) {
-  final dot = name.lastIndexOf('.');
-  return dot >= 0 &&
-      _funtiPictureExtensions.contains(name.substring(dot + 1).toLowerCase());
-}
-
 /// Previews of remote pictures, asked for the rows on screen only: at most
 /// two requests at a time, the newest first; rows scrolled away before
 /// their turn drop out. Kept in memory until the window closes.
@@ -389,6 +381,19 @@ class FuntiThumbnails {
   final _inFlight = <int, String>{};
   int _nextId = 1;
   int _timeouts = 0;
+
+  // Mobile reuses the same model across peers. Never reuse their images
+  // or request IDs. Late replies and timers will miss the cleared map.
+  void resetSession() {
+    _cache.clear();
+    _queue.clear();
+    _inFlight.clear();
+    _timeouts = 0;
+    for (final request in _waiting.values) {
+      request.complete(null);
+    }
+    _waiting.clear();
+  }
 
   /// An older FuntiDesk on the other side does not answer.
   bool get unsupported => _timeouts >= 3;

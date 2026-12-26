@@ -9,8 +9,11 @@ import 'package:get/get.dart';
 import 'package:toggle_switch/toggle_switch.dart';
 
 import '../../common.dart';
+import '../../common/widgets/funti_photo.dart';
 import '../../common/widgets/dialog.dart';
+import '../../common/widgets/funti_usage.dart';
 import '../../consts.dart';
+import '../../funti/file_rules.dart';
 import '../../utils/android_documents.dart';
 
 class FileManagerPage extends StatefulWidget {
@@ -732,6 +735,23 @@ class _FileManagerViewState extends State<FileManagerView> {
   FileController get controller => widget.controller;
   SelectedItems get _selectedItems => widget.controller.selectedItems;
 
+  void _preview(Entry entry) {
+    final source = controller;
+    bool valid() => mounted && controller == source &&
+        widget.selectMode.value == SelectMode.none &&
+        source.directory.value.entries.contains(entry);
+    if (!valid()) return;
+    gFFI.dialogManager.show(funtiPhotoDialog(
+        entry, source.isLocal, gFFI.fileModel.funtiThumbs, onSelect: () {
+      if (!valid()) return;
+      setState(() {
+        _selectedItems.clear();
+        widget.selectMode.toggle(source.isLocal);
+        _selectedItems.add(entry);
+      });
+    }));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -751,6 +771,10 @@ class _FileManagerViewState extends State<FileManagerView> {
             if (index >= entries.length) {
               return listTail();
             }
+            final entry = entries[index];
+            final preview = funtiMobilePreview(entry.name, entry.size,
+                file: entry.isFile,
+                selecting: widget.selectMode.value != SelectMode.none);
             var selected = false;
             if (widget.selectMode.value != SelectMode.none) {
               selected = _selectedItems.items.contains(entries[index]);
@@ -809,6 +833,11 @@ class _FileManagerViewState extends State<FileManagerView> {
                             icon: Icon(Icons.more_vert),
                             itemBuilder: (context) {
                               return [
+                                if (preview)
+                                  PopupMenuItem(
+                                    child: Text(translate('funti-ft-preview')),
+                                    value: 'preview',
+                                  ),
                                 PopupMenuItem(
                                   child: Text(translate("Delete")),
                                   value: "delete",
@@ -824,11 +853,14 @@ class _FileManagerViewState extends State<FileManagerView> {
                                   child: Text(translate("Multi Select")),
                                   value: "multi_select",
                                 ),
-                                PopupMenuItem(
-                                  child: Text(translate("Properties")),
-                                  value: "properties",
-                                  enabled: false,
-                                ),
+                                if (entries[index].isFile ||
+                                    entries[index].entryType == 0)
+                                  PopupMenuItem(
+                                    child: Text(translate(entries[index].isFile
+                                        ? 'funti-ft-size'
+                                        : 'funti-ft-usage')),
+                                    value: 'usage',
+                                  ),
                                 if (!entries[index].isDrive &&
                                     versionCmp(gFFI.ffiModel.pi.version,
                                             "1.3.0") >=
@@ -840,7 +872,9 @@ class _FileManagerViewState extends State<FileManagerView> {
                               ];
                             },
                             onSelected: (v) {
-                              if (v == "delete") {
+                              if (v == 'preview') {
+                                _preview(entry);
+                              } else if (v == "delete") {
                                 final items = SelectedItems(isLocal: isLocal);
                                 items.add(entries[index]);
                                 controller.removeAction(items);
@@ -853,6 +887,13 @@ class _FileManagerViewState extends State<FileManagerView> {
                                 _selectedItems.clear();
                                 widget.selectMode.toggle(isLocal);
                                 setState(() {});
+                              } else if (v == 'usage' && mounted) {
+                                final source = controller;
+                                final item = entries[index];
+                                showFuntiUsage(source, [item], gFFI.dialogManager,
+                                    () => mounted && controller == source &&
+                                        source.directory.value.entries
+                                            .contains(item));
                               } else if (v == "rename") {
                                 controller.renameAction(
                                     entries[index], isLocal);
@@ -877,6 +918,10 @@ class _FileManagerViewState extends State<FileManagerView> {
                 onLongPress: entries[index].isDrive
                     ? null
                     : () {
+                        if (preview) {
+                          _preview(entry);
+                          return;
+                        }
                         _selectedItems.clear();
                         widget.selectMode.toggle(isLocal);
                         if (widget.selectMode.value != SelectMode.none) {

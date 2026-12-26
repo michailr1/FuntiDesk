@@ -33,6 +33,35 @@ String funtiFreeName(String name, bool Function(String) taken) {
   }
 }
 
+/// Aggregate only the first level of a recursive listing. Backslash is a
+/// valid character in Unix filenames. All names are display-only.
+class FuntiUsage {
+  final bool windows;
+  FuntiUsage(this.windows);
+
+  final _bytes = <String, int>{};
+  int total = 0;
+  int files = 0;
+
+  void add(String relative, int bytes) {
+    final path = windows ? relative.replaceAll('\\', '/') : relative;
+    final slash = path.indexOf('/');
+    final group = slash < 0 ? path : path.substring(0, slash + 1);
+    _bytes[group] = (_bytes[group] ?? 0) + bytes;
+    total += bytes;
+    files++;
+  }
+
+  List<MapEntry<String, int>> largest() {
+    final rows = _bytes.entries.toList()
+      ..sort((a, b) {
+        final size = b.value.compareTo(a.value);
+        return size == 0 ? a.key.compareTo(b.key) : size;
+      });
+    return rows.take(10).toList();
+  }
+}
+
 /// What to do with names already in the target folder.
 enum FuntiConflict { replace, keepBoth, skip }
 
@@ -75,3 +104,19 @@ List<(int, String)> funtiPlanSend(List<String> names, Iterable<String> existing,
 /// Contents of the Windows "downloaded from the Internet" mark
 /// (`file:Zone.Identifier`, zone 3), as a browser writes it.
 const funtiZoneIdentifier = '[ZoneTransfer]\r\nZoneId=3\r\n';
+
+const funtiThumbMaxFileSize = 50 * 1024 * 1024;
+const _funtiPictureExtensions = {'jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'};
+
+bool funtiIsPicture(String name) {
+  final dot = name.lastIndexOf('.');
+  return dot >= 0 &&
+      _funtiPictureExtensions.contains(name.substring(dot + 1).toLowerCase());
+}
+
+bool funtiCanPreview(String name, int size) =>
+    size > 0 && size <= funtiThumbMaxFileSize && funtiIsPicture(name);
+
+bool funtiMobilePreview(String name, int size,
+        {required bool file, required bool selecting}) =>
+    file && !selecting && funtiCanPreview(name, size);
