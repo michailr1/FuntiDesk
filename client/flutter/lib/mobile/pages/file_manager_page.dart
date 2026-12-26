@@ -9,6 +9,7 @@ import 'package:toggle_switch/toggle_switch.dart';
 
 import '../../common.dart';
 import '../../common/widgets/dialog.dart';
+import '../../common/widgets/funti_usage.dart';
 import '../../consts.dart';
 import '../../utils/android_documents.dart';
 
@@ -815,11 +816,14 @@ class _FileManagerViewState extends State<FileManagerView> {
                                   child: Text(translate("Multi Select")),
                                   value: "multi_select",
                                 ),
-                                PopupMenuItem(
-                                  child: Text(translate("Properties")),
-                                  value: "properties",
-                                  enabled: false,
-                                ),
+                                if (entries[index].isFile ||
+                                    entries[index].entryType == 0)
+                                  PopupMenuItem(
+                                    child: Text(translate(entries[index].isFile
+                                        ? 'funti-ft-size'
+                                        : 'funti-ft-usage')),
+                                    value: 'usage',
+                                  ),
                                 if (!entries[index].isDrive &&
                                     versionCmp(gFFI.ffiModel.pi.version,
                                             "1.3.0") >=
@@ -839,6 +843,13 @@ class _FileManagerViewState extends State<FileManagerView> {
                                 _selectedItems.clear();
                                 widget.selectMode.toggle(isLocal);
                                 setState(() {});
+                              } else if (v == 'usage' && mounted) {
+                                final source = controller;
+                                final item = entries[index];
+                                showFuntiUsage(source, [item], gFFI.dialogManager,
+                                    () => mounted && controller == source &&
+                                        source.directory.value.entries
+                                            .contains(item));
                               } else if (v == "rename") {
                                 controller.renameAction(
                                     entries[index], isLocal);
