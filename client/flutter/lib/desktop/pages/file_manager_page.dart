@@ -26,6 +26,7 @@ import 'package:flutter_hbb/web/dummy.dart'
 import '../../consts.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
 import '../../common.dart';
+import '../../common/widgets/funti_photo.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../widgets/funti_folder_tree.dart';
@@ -853,41 +854,8 @@ class _FileManagerViewState extends State<FileManagerView> {
       showToast(translate('funti-ft-preview-unavailable'));
       return;
     }
-    // Share the thumbnail queue with the rows. Never call Open or download.
-    final remote = isLocal ? null : _ffi.fileModel.funtiThumbs.get(entry);
-    Widget unavailable() => Center(
-        child: Text(translate('funti-ft-preview-unavailable')));
-    Widget failed(BuildContext context, Object error, StackTrace? stack) =>
-        unavailable();
-    _ffi.dialogManager.show((setState, close, context) {
-      final viewport = MediaQuery.sizeOf(context);
-      return CustomAlertDialog(
-        title: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        content: SizedBox(
-          width: min(460.0, viewport.width * .7),
-          height: min(420.0, viewport.height * .5),
-          child: remote == null
-              ? Image(
-                  image: ResizeImage(FileImage(File(entry.path)),
-                      width: 1024, height: 1024, policy: ResizeImagePolicy.fit),
-                  fit: BoxFit.contain, errorBuilder: failed)
-              : FutureBuilder<Uint8List?>(
-                  future: remote,
-                  builder: (_, state) {
-                    if (state.connectionState != ConnectionState.done) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    final bytes = state.data;
-                    if (bytes == null) return unavailable();
-                    return Image.memory(bytes,
-                        fit: BoxFit.contain, errorBuilder: failed);
-                  }),
-        ),
-        actions: [dialogButton('OK', onPressed: close)],
-        onSubmit: close,
-        onCancel: close,
-      );
-    });
+    _ffi.dialogManager.show(
+        funtiPhotoDialog(entry, isLocal, _ffi.fileModel.funtiThumbs));
   }
 
   Future<void> _funtiShowSize() async {
