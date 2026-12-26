@@ -1047,6 +1047,25 @@ async fn handle_fs(
         }
     }
     match fs {
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        ipc::FS::FuntiListZip { id, path, offset } => {
+            // Reserve before spawning: never build a queue of unbounded reads.
+            static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+            let Ok(permit) = SLOT.try_acquire() else {
+                send_zip_page(id, None, tx);
+                return;
+            };
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let page = spawn_blocking(move || {
+                    let _permit = permit;
+                    crate::funti_zip::list(&path, offset)
+                }).await.ok().flatten();
+                if !tx.is_closed() {
+                    send_zip_page(id, page, &tx);
+                }
+            });
+        }
         ipc::FS::FuntiReadThumbnail { id, path, max_side } => {
             // FUNTIDESK: decoding a picture takes up to a few hundred ms; do it
             // beside this loop so transfers and folder listings do not wait.
@@ -1630,6 +1649,19 @@ async fn read_all_files(
     }) {
         log::error!("error sending AllFilesResult via IPC: {}", e);
     }
+}
+
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+fn send_zip_page(id: i32, page: Option<String>, tx: &UnboundedSender<Data>) {
+    let mut response = FileResponse::new();
+    response.set_funti_zip_page(FuntiZipPage {
+        id,
+        page: page.unwrap_or_default(),
+        ..Default::default()
+    });
+    let mut msg = Message::new();
+    msg.set_file_response(response);
+    send_raw(msg, tx);
 }
 
 // FUNTIDESK (ADR-017): the preview of one picture, or why there is none.
