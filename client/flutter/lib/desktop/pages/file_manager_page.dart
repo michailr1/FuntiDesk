@@ -1068,6 +1068,10 @@ class _FileManagerViewState extends State<FileManagerView> {
     }
     final items = _funtiSelection;
     final menu = <mod_menu.PopupMenuEntry<void>>[
+      if (!isLocal && items.length == 1 && entry.isFile &&
+          _ffi.fileModel.zipReader.available(entry.name))
+        _funtiMenuItem('funti-zip-list', () => showZipList(
+            _ffi.dialogManager, _ffi.fileModel.zipReader, entry)),
       if (!entry.isFile)
         _funtiMenuItem('funti-ft-open', () {
           selectedItems.clear();
@@ -1076,10 +1080,6 @@ class _FileManagerViewState extends State<FileManagerView> {
       else if (!isWeb)
         _funtiMenuItem('funti-ft-open', () => _funtiOpenFile(entry),
             hint: 'Enter'),
-      if (!isLocal && items.length == 1 && entry.isFile &&
-          _ffi.fileModel.zipReader.available(entry.name))
-        _funtiMenuItem('funti-zip-list', () => showZipList(
-            _ffi.dialogManager, _ffi.fileModel.zipReader, entry)),
       if (items.isNotEmpty && !isWeb) ...[
         _funtiMenuItem(isLocal ? 'funti-ft-send' : 'funti-ft-receive', () {
           selectedItems.clear();

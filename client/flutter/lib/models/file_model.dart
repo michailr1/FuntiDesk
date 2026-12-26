@@ -113,8 +113,8 @@ class FileModel {
   }
 
   Future<void> close() async {
-    zipReader.reset();
     await evtLoop.close();
+    zipReader.reset();
     parent.target?.dialogManager.dismissAll();
     await localController.close();
     await remoteController.close();
