@@ -89,7 +89,7 @@ jobs:
 
   ios-arm64:
     needs: bridge
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 180
     defaults:
       run:
