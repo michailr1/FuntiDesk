@@ -2,10 +2,14 @@ package com.carriez.flutter_hbb
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Point
 import android.os.Build
 import android.provider.DocumentsContract
+import android.util.Size
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import kotlin.concurrent.thread
 
 internal class DocumentPicker(private val activity: Activity) {
@@ -22,10 +26,36 @@ internal class DocumentPicker(private val activity: Activity) {
             } else {
                 result.success((activity.getExternalFilesDir(null) ?: activity.filesDir).path)
             }
+            "document_photo_preview" -> {
+                val path = call.argument<String>("path")
+                run(result) { photoPreview(requireNotNull(path)) }
+            }
             "document_folder" -> pick(result, call.argument<Boolean>("share") == true)
             else -> return false
         }
         return true
+    }
+
+    // A selected tree has no filesystem path. Recheck the existing read
+    // grant and ask the provider for a thumbnail, never a copy of the file.
+    @Suppress("DEPRECATION")
+    private fun photoPreview(path: String): ByteArray? {
+        val uri = storage.backend(path).uri(path)
+        val resolver = activity.contentResolver
+        val image = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            resolver.loadThumbnail(uri, Size(768, 768), null)
+        } else {
+            DocumentsContract.getDocumentThumbnail(resolver, uri, Point(768, 768), null)
+        } ?: return null
+        try {
+            if (image.width > 2048 || image.height > 2048) return null
+            val bytes = ByteArrayOutputStream()
+            if (!image.compress(Bitmap.CompressFormat.JPEG, 85, bytes) ||
+                bytes.size() > 1024 * 1024) return null
+            return bytes.toByteArray()
+        } finally {
+            image.recycle()
+        }
     }
 
     private fun pick(result: MethodChannel.Result, share: Boolean) {
