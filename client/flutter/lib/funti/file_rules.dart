@@ -75,3 +75,15 @@ List<(int, String)> funtiPlanSend(List<String> names, Iterable<String> existing,
 /// Contents of the Windows "downloaded from the Internet" mark
 /// (`file:Zone.Identifier`, zone 3), as a browser writes it.
 const funtiZoneIdentifier = '[ZoneTransfer]\r\nZoneId=3\r\n';
+
+const funtiThumbMaxFileSize = 50 * 1024 * 1024;
+const _funtiPictureExtensions = {'jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'};
+
+bool funtiIsPicture(String name) {
+  final dot = name.lastIndexOf('.');
+  return dot >= 0 &&
+      _funtiPictureExtensions.contains(name.substring(dot + 1).toLowerCase());
+}
+
+bool funtiCanPreview(String name, int size) =>
+    size > 0 && size <= funtiThumbMaxFileSize && funtiIsPicture(name);

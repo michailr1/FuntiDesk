@@ -617,6 +617,8 @@ class _FileManagerViewState extends State<FileManagerView> {
           control: !isMacOS,
           meta: isMacOS,
           includeRepeats: false): () => run(_funtiPaste),
+      const SingleActivator(LogicalKeyboardKey.space, includeRepeats: false):
+          () => run(_funtiPreview),
       const SingleActivator(LogicalKeyboardKey.delete, includeRepeats: false):
           () => run(_funtiDelete),
       const SingleActivator(LogicalKeyboardKey.f2, includeRepeats: false): () =>
@@ -843,6 +845,57 @@ class _FileManagerViewState extends State<FileManagerView> {
   }
 
   // Size of the selection; folders are read with everything inside.
+  void _funtiPreview() {
+    final items = _funtiSelection;
+    if (items.length != 1 || !items.single.isFile) return;
+    final entry = items.single;
+    if (!funtiCanPreview(entry.name, entry.size)) {
+      showToast(translate('funti-ft-preview-unavailable'));
+      return;
+    }
+    // Share the thumbnail queue with the rows. Never call Open or download.
+    final remote = isLocal ? null : _ffi.fileModel.funtiThumbs.get(entry);
+    Widget unavailable() => Center(
+        child: Text(translate('funti-ft-preview-unavailable')));
+    Widget failed(BuildContext context, Object error, StackTrace? stack) =>
+        unavailable();
+    _ffi.dialogManager.show((setState, close, context) {
+      final viewport = MediaQuery.sizeOf(context);
+      return CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.space, includeRepeats: false):
+              () => close(),
+        },
+        child: CustomAlertDialog(
+          title: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          content: SizedBox(
+            width: min(460.0, viewport.width * .7),
+            height: min(420.0, viewport.height * .5),
+            child: remote == null
+                ? Image(
+                    image: ResizeImage(FileImage(File(entry.path)),
+                        width: 1024, height: 1024, policy: ResizeImagePolicy.fit),
+                    fit: BoxFit.contain, errorBuilder: failed)
+                : FutureBuilder<Uint8List?>(
+                    future: remote,
+                    builder: (_, state) {
+                      if (state.connectionState != ConnectionState.done) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      final bytes = state.data;
+                      if (bytes == null) return unavailable();
+                      return Image.memory(bytes,
+                          fit: BoxFit.contain, errorBuilder: failed);
+                    }),
+          ),
+          actions: [dialogButton('OK', onPressed: close)],
+          onSubmit: close,
+          onCancel: close,
+        ),
+      );
+    });
+  }
+
   Future<void> _funtiShowSize() async {
     final items = _funtiSelection;
     if (items.isEmpty) return;
@@ -1075,6 +1128,10 @@ class _FileManagerViewState extends State<FileManagerView> {
       else if (!isWeb)
         _funtiMenuItem('funti-ft-open', () => _funtiOpenFile(entry),
             hint: 'Enter'),
+      if (!isWeb && items.length == 1 && entry.isFile &&
+          funtiCanPreview(entry.name, entry.size))
+        _funtiMenuItem('funti-ft-preview', _funtiPreview,
+            hint: translate('funti-ft-space')),
       if (items.isNotEmpty && !isWeb) ...[
         _funtiMenuItem(isLocal ? 'funti-ft-send' : 'funti-ft-receive', () {
           selectedItems.clear();

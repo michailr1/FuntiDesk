@@ -353,16 +353,6 @@ class FileModel {
   }
 }
 
-// FUNTIDESK (ADR-017): pictures that get a preview, as on the other side.
-const funtiThumbMaxFileSize = 50 * 1024 * 1024;
-const _funtiPictureExtensions = {'jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'};
-
-bool funtiIsPicture(String name) {
-  final dot = name.lastIndexOf('.');
-  return dot >= 0 &&
-      _funtiPictureExtensions.contains(name.substring(dot + 1).toLowerCase());
-}
-
 /// Previews of remote pictures, asked for the rows on screen only: at most
 /// two requests at a time, the newest first; rows scrolled away before
 /// their turn drop out. Kept in memory until the window closes.
