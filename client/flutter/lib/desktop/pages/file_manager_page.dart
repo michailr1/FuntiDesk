@@ -27,6 +27,7 @@ import 'package:flutter_hbb/web/dummy.dart'
 import '../../consts.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
 import '../../common.dart';
+import '../../common/widgets/funti_photo.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../widgets/funti_folder_tree.dart';
@@ -618,6 +619,8 @@ class _FileManagerViewState extends State<FileManagerView> {
           control: !isMacOS,
           meta: isMacOS,
           includeRepeats: false): () => run(_funtiPaste),
+      const SingleActivator(LogicalKeyboardKey.space, includeRepeats: false):
+          () => run(_funtiPreview),
       const SingleActivator(LogicalKeyboardKey.delete, includeRepeats: false):
           () => run(_funtiDelete),
       const SingleActivator(LogicalKeyboardKey.f2, includeRepeats: false): () =>
@@ -844,6 +847,18 @@ class _FileManagerViewState extends State<FileManagerView> {
   }
 
   // Size of the selection; folders are read with everything inside.
+  void _funtiPreview() {
+    final items = _funtiSelection;
+    if (items.length != 1 || !items.single.isFile) return;
+    final entry = items.single;
+    if (!funtiCanPreview(entry.name, entry.size)) {
+      showToast(translate('funti-ft-preview-unavailable'));
+      return;
+    }
+    _ffi.dialogManager.show(
+        funtiPhotoDialog(entry, isLocal, _ffi.fileModel.funtiThumbs));
+  }
+
   Future<void> _funtiShowSize() async {
     final items = _funtiSelection;
     if (items.isEmpty) return;
@@ -1032,6 +1047,10 @@ class _FileManagerViewState extends State<FileManagerView> {
       else if (!isWeb)
         _funtiMenuItem('funti-ft-open', () => _funtiOpenFile(entry),
             hint: 'Enter'),
+      if (!isWeb && items.length == 1 && entry.isFile &&
+          funtiCanPreview(entry.name, entry.size))
+        _funtiMenuItem('funti-ft-preview', _funtiPreview,
+            hint: translate('funti-ft-space')),
       if (items.isNotEmpty && !isWeb) ...[
         _funtiMenuItem(isLocal ? 'funti-ft-send' : 'funti-ft-receive', () {
           selectedItems.clear();
