@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../../common/widgets/funti_zip.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_breadcrumb/flutter_breadcrumb.dart';
 import 'package:flutter_hbb/models/file_model.dart';
@@ -820,6 +821,13 @@ class _FileManagerViewState extends State<FileManagerView> {
                                   value: "properties",
                                   enabled: false,
                                 ),
+                                if (!isLocal && entries[index].isFile &&
+                                    gFFI.fileModel.zipReader
+                                        .available(entries[index].name))
+                                  PopupMenuItem(
+                                    child: Text(translate('funti-zip-list')),
+                                    value: 'list-zip',
+                                  ),
                                 if (!entries[index].isDrive &&
                                     versionCmp(gFFI.ffiModel.pi.version,
                                             "1.3.0") >=
@@ -835,6 +843,10 @@ class _FileManagerViewState extends State<FileManagerView> {
                                 final items = SelectedItems(isLocal: isLocal);
                                 items.add(entries[index]);
                                 controller.removeAction(items);
+                              } else if (v == 'list-zip' && mounted &&
+                                  !isLocal && index < entries.length) {
+                                showZipList(gFFI.dialogManager,
+                                    gFFI.fileModel.zipReader, entries[index]);
                               } else if (v == "multi_select") {
                                 _selectedItems.clear();
                                 widget.selectMode.toggle(isLocal);

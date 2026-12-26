@@ -15,6 +15,7 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/cm_file_model.dart';
+import '../funti/zip_reader.dart';
 import 'package:flutter_hbb/models/file_model.dart';
 import 'package:flutter_hbb/models/group_model.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
@@ -380,6 +381,8 @@ class FfiModel with ChangeNotifier {
         if (target != null) funtiWakeOnEvent(target, evt);
       } else if (name == 'funti_thumbnail') {
         parent.target?.fileModel.funtiThumbs.onEvent(evt);
+      } else if (name == 'funti_zip_page') {
+        parent.target?.fileModel.zipReader.receive(evt);
       } else if (name == 'empty_dirs') {
         parent.target?.fileModel.receiveEmptyDirs(evt);
       } else if (name == 'job_progress') {
@@ -1428,6 +1431,8 @@ class FfiModel with ChangeNotifier {
       virtualMouseMode.loadOptions();
     }
     if (connType == ConnType.fileTransfer) {
+      parent.target?.fileModel.zipReader.reset(
+          enabled: !isWeb && !isCache && zipSupported(evt['platform_additions']));
       parent.target?.fileModel.onReady();
     } else if (connType == ConnType.terminal) {
       // Call onReady on all registered terminal models
