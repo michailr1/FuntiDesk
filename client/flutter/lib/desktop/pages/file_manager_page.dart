@@ -861,37 +861,31 @@ class _FileManagerViewState extends State<FileManagerView> {
         unavailable();
     _ffi.dialogManager.show((setState, close, context) {
       final viewport = MediaQuery.sizeOf(context);
-      return CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.space, includeRepeats: false):
-              () => close(),
-        },
-        child: CustomAlertDialog(
-          title: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-          content: SizedBox(
-            width: min(460.0, viewport.width * .7),
-            height: min(420.0, viewport.height * .5),
-            child: remote == null
-                ? Image(
-                    image: ResizeImage(FileImage(File(entry.path)),
-                        width: 1024, height: 1024, policy: ResizeImagePolicy.fit),
-                    fit: BoxFit.contain, errorBuilder: failed)
-                : FutureBuilder<Uint8List?>(
-                    future: remote,
-                    builder: (_, state) {
-                      if (state.connectionState != ConnectionState.done) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
-                      final bytes = state.data;
-                      if (bytes == null) return unavailable();
-                      return Image.memory(bytes,
-                          fit: BoxFit.contain, errorBuilder: failed);
-                    }),
-          ),
-          actions: [dialogButton('OK', onPressed: close)],
-          onSubmit: close,
-          onCancel: close,
+      return CustomAlertDialog(
+        title: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        content: SizedBox(
+          width: min(460.0, viewport.width * .7),
+          height: min(420.0, viewport.height * .5),
+          child: remote == null
+              ? Image(
+                  image: ResizeImage(FileImage(File(entry.path)),
+                      width: 1024, height: 1024, policy: ResizeImagePolicy.fit),
+                  fit: BoxFit.contain, errorBuilder: failed)
+              : FutureBuilder<Uint8List?>(
+                  future: remote,
+                  builder: (_, state) {
+                    if (state.connectionState != ConnectionState.done) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    final bytes = state.data;
+                    if (bytes == null) return unavailable();
+                    return Image.memory(bytes,
+                        fit: BoxFit.contain, errorBuilder: failed);
+                  }),
         ),
+        actions: [dialogButton('OK', onPressed: close)],
+        onSubmit: close,
+        onCancel: close,
       );
     });
   }
