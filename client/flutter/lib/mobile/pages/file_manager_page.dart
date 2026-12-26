@@ -749,7 +749,7 @@ class _FileManagerViewState extends State<FileManagerView> {
         widget.selectMode.toggle(source.isLocal);
         _selectedItems.add(entry);
       });
-    }));
+    }), backDismiss: true);
   }
 
   @override

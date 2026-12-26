@@ -6,12 +6,18 @@ import 'package:flutter/material.dart';
 
 import '../../common.dart';
 import '../../models/file_model.dart';
+import '../../utils/android_documents.dart';
 
 DialogBuilder funtiPhotoDialog(
     Entry entry, bool isLocal, FuntiThumbnails thumbs,
     {VoidCallback? onSelect}) {
   // Share the thumbnail queue with the rows. Never call Open or download.
-  final remote = isLocal ? null : thumbs.get(entry);
+  final preview = !isLocal
+      ? thumbs.get(entry)
+      : isAndroid && AndroidDocuments.isPath(entry.path)
+          ? gFFI.invokeMethodWithResult<Uint8List>('document_photo_preview',
+              {'path': entry.path}).timeout(const Duration(seconds: 15))
+          : null;
   Widget unavailable() =>
       Center(child: Text(translate('funti-ft-preview-unavailable')));
   Widget failed(BuildContext context, Object error, StackTrace? stack) =>
@@ -23,14 +29,14 @@ DialogBuilder funtiPhotoDialog(
       content: SizedBox(
         width: min(460.0, viewport.width * .7),
         height: min(420.0, viewport.height * .5),
-        child: remote == null
+        child: preview == null
             ? Image(
                 image: ResizeImage(FileImage(File(entry.path)),
                     width: 1024, height: 1024, policy: ResizeImagePolicy.fit),
                 fit: BoxFit.contain,
                 errorBuilder: failed)
             : FutureBuilder<Uint8List?>(
-                future: remote,
+                future: preview,
                 builder: (_, state) {
                   if (state.connectionState != ConnectionState.done) {
                     return const Center(child: CircularProgressIndicator());
