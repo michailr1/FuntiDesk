@@ -64,6 +64,14 @@ pub trait FileManager: Interface {
         self.send(Data::Message(msg_out));
     }
 
+    fn funti_list_zip(&self, id: i32, path: String, offset: i32) {
+        let mut action = FileAction::new();
+        action.set_funti_list_zip(FuntiListZip { id, path, offset, ..Default::default() });
+        let mut msg = Message::new();
+        msg.set_file_action(action);
+        self.send(Data::Message(msg));
+    }
+
     // FUNTIDESK (ADR-017): ask the other computer for a picture preview.
     fn funti_read_thumbnail(&self, id: i32, path: String, max_side: i32) {
         let mut msg_out = Message::new();

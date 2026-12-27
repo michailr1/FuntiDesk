@@ -152,6 +152,11 @@ fi
 # shellcheck disable=SC2016
 grep -Fq 'name: funtidesk-windows-x64-${{ github.sha }}' "$r21" || fail 'R21 artifact namespace is not FuntiDesk'
 
+# User-visible Flutter UI must not link to or display rustdesk.com.
+if grep -RIn 'rustdesk\.com' client/flutter/lib | grep -vE ':[0-9]+:[[:space:]]*//' >/dev/null; then
+  fail 'user-visible rustdesk.com link or label remains in client/flutter/lib'
+fi
+
 # Intentional compatibility boundary:
 # - librustdesk.dll / liblibrustdesk.* and rustdesk_* exported FFI symbols remain
 #   upstream-derived ABI names.

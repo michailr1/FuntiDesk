@@ -4,10 +4,12 @@ import 'dart:math';
 
 import 'package:extended_text/extended_text.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
+import '../../common/widgets/funti_usage.dart';
 import 'package:flutter_hbb/desktop/widgets/dragable_divider.dart';
 import 'package:percent_indicator/percent_indicator.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/gestures.dart';
+import '../../common/widgets/funti_zip.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_breadcrumb/flutter_breadcrumb.dart';
@@ -26,6 +28,7 @@ import 'package:flutter_hbb/web/dummy.dart'
 import '../../consts.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
 import '../../common.dart';
+import '../../common/widgets/funti_photo.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../widgets/funti_folder_tree.dart';
@@ -617,6 +620,8 @@ class _FileManagerViewState extends State<FileManagerView> {
           control: !isMacOS,
           meta: isMacOS,
           includeRepeats: false): () => run(_funtiPaste),
+      const SingleActivator(LogicalKeyboardKey.space, includeRepeats: false):
+          () => run(_funtiPreview),
       const SingleActivator(LogicalKeyboardKey.delete, includeRepeats: false):
           () => run(_funtiDelete),
       const SingleActivator(LogicalKeyboardKey.f2, includeRepeats: false): () =>
@@ -843,54 +848,22 @@ class _FileManagerViewState extends State<FileManagerView> {
   }
 
   // Size of the selection; folders are read with everything inside.
+  void _funtiPreview() {
+    final items = _funtiSelection;
+    if (items.length != 1 || !items.single.isFile) return;
+    final entry = items.single;
+    if (!funtiCanPreview(entry.name, entry.size)) {
+      showToast(translate('funti-ft-preview-unavailable'));
+      return;
+    }
+    _ffi.dialogManager.show(
+        funtiPhotoDialog(entry, isLocal, _ffi.fileModel.funtiThumbs));
+  }
+
   Future<void> _funtiShowSize() async {
     final items = _funtiSelection;
     if (items.isEmpty) return;
-    final dm = _ffi.dialogManager;
-    var cancelled = false;
-    final tag = dm.showLoading(translate('funti-ft-size-counting'),
-        onCancel: () => cancelled = true);
-    var size = 0;
-    var files = 0;
-    try {
-      for (final item in items) {
-        if (cancelled) return;
-        if (item.isFile) {
-          size += item.size;
-          files++;
-          continue;
-        }
-        final fd = await _ffi.fileModel.fileFetcher
-            .fetchDirectoryRecursiveToRemove(JobController.jobID.next(),
-                item.path, isLocal, controller.options.value.showHidden,
-                timeout: const Duration(seconds: 60));
-        for (final e in fd.entries) {
-          if (!e.isFile) continue;
-          size += e.size;
-          files++;
-        }
-      }
-    } catch (e) {
-      dm.dismissByTag(tag);
-      if (!cancelled) showToast(translate('funti-ft-size-failed'));
-      return;
-    }
-    dm.dismissByTag(tag);
-    if (cancelled) return;
-    final name = items.length == 1
-        ? items.first.name
-        : translate('funti-ft-selected').replaceAll('{}', '${items.length}');
-    dm.show((setState, close, context) {
-      return CustomAlertDialog(
-        title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
-        content: Text(translate('funti-ft-size-result')
-            .replaceAll('{size}', readableFileSize(size.toDouble()))
-            .replaceAll('{files}', '$files')),
-        actions: [dialogButton('OK', onPressed: close)],
-        onSubmit: close,
-        onCancel: close,
-      );
-    });
+    await showFuntiUsage(controller, items, _ffi.dialogManager, () => mounted);
   }
 
   // "25 items · Selected: 3, 12.4 MB" under the list.
@@ -1067,6 +1040,10 @@ class _FileManagerViewState extends State<FileManagerView> {
     }
     final items = _funtiSelection;
     final menu = <mod_menu.PopupMenuEntry<void>>[
+      if (!isLocal && items.length == 1 && entry.isFile &&
+          _ffi.fileModel.zipReader.available(entry.name))
+        _funtiMenuItem('funti-zip-list', () => showZipList(
+            _ffi.dialogManager, _ffi.fileModel.zipReader, entry)),
       if (!entry.isFile)
         _funtiMenuItem('funti-ft-open', () {
           selectedItems.clear();
@@ -1075,6 +1052,10 @@ class _FileManagerViewState extends State<FileManagerView> {
       else if (!isWeb)
         _funtiMenuItem('funti-ft-open', () => _funtiOpenFile(entry),
             hint: 'Enter'),
+      if (!isWeb && items.length == 1 && entry.isFile &&
+          funtiCanPreview(entry.name, entry.size))
+        _funtiMenuItem('funti-ft-preview', _funtiPreview,
+            hint: translate('funti-ft-space')),
       if (items.isNotEmpty && !isWeb) ...[
         _funtiMenuItem(isLocal ? 'funti-ft-send' : 'funti-ft-receive', () {
           selectedItems.clear();
@@ -1094,7 +1075,8 @@ class _FileManagerViewState extends State<FileManagerView> {
       if (items.isNotEmpty) ...[
         _funtiMenuItem('funti-ft-copy-path', _funtiCopyPath,
             hint: '${_funtiCmd}Shift+C'),
-        _funtiMenuItem('funti-ft-size', _funtiShowSize),
+        _funtiMenuItem(!isWeb && (items.length > 1 || !items.first.isFile)
+            ? 'funti-ft-usage' : 'funti-ft-size', _funtiShowSize),
       ],
       if (items.isNotEmpty) ...[
         const mod_menu.PopupMenuDivider(),

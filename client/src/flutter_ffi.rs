@@ -41,6 +41,8 @@ lazy_static::lazy_static! {
 }
 
 fn initialize(app_dir: &str, custom_client_config: &str) {
+    // On mobile `global_init` below comes after the custom client's signature is verified.
+    crate::common::init_sodium();
     flutter::async_tasks::start_flutter_async_runner();
     // FUNTIDESK: own IPC runner for the pinned bridge's synchronous Rust functions.
     #[cfg(windows)]
@@ -308,6 +310,7 @@ pub fn will_session_close_close_session(session_id: SessionID) -> SyncReturn<boo
 
 pub fn session_close(session_id: SessionID) {
     if let Some(session) = sessions::remove_session_by_session_id(&session_id) {
+        sessions::close_other_connections_on_remote_desktop_window_close(&session);
         crate::keyboard::shortcuts::clear_session_state(&session_id);
         // `release_remote_keys` is not required for mobile platforms in common cases.
         // But we still call it to make the code more stable.
@@ -768,6 +771,12 @@ pub fn session_input_os_password(session_id: SessionID, value: String) {
 }
 
 // File Action
+pub fn session_funti_list_zip(session_id: SessionID, id: i32, path: String, offset: i32) {
+    if let Some(session) = sessions::get_session_by_session_id(&session_id) {
+        session.funti_list_zip(id, path, offset);
+    }
+}
+
 // FUNTIDESK (ADR-017): ask for the preview of a remote picture; the answer
 // comes as the "funti_thumbnail" event.
 pub fn session_funti_read_thumbnail(session_id: SessionID, id: i32, path: String, max_side: i32) {
@@ -1969,6 +1978,14 @@ pub fn main_funti_save_logs(path: String) -> String {
     }
 }
 
+/// FUNTIDESK: the log folder of this program, for "Show the log".
+pub fn main_funti_logs_dir() -> SyncReturn<String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    return SyncReturn(crate::funti_logs::own_dir().to_string_lossy().into_owned());
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    SyncReturn(String::new())
+}
+
 /// FUNTIDESK (ADR-024): close one service connection, or all with an empty id.
 pub fn main_funti_service_close(id: String) {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -2844,17 +2861,6 @@ pub fn is_support_multi_ui_session(version: String) -> SyncReturn<bool> {
     SyncReturn(crate::common::is_support_multi_ui_session(&version))
 }
 
-pub fn is_selinux_enforcing() -> SyncReturn<bool> {
-    #[cfg(target_os = "linux")]
-    {
-        SyncReturn(crate::platform::linux::is_selinux_enforcing())
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        SyncReturn(false)
-    }
-}
-
 pub fn main_default_privacy_mode_impl() -> SyncReturn<String> {
     SyncReturn(crate::privacy_mode::DEFAULT_PRIVACY_MODE_IMPL.to_owned())
 }
@@ -3007,6 +3013,12 @@ pub fn main_get_common(key: String) -> String {
         #[cfg(target_os = "windows")]
         return crate::platform::is_win_10_or_greater().to_string();
         #[cfg(not(target_os = "windows"))]
+        return false.to_string();
+    } else if key == "is-drm-capture-supported" {
+        // The bundled libdrmtap may not load (a glibc older than its build): then DRM cannot work.
+        #[cfg(all(target_os = "linux", feature = "drm"))]
+        return scrap::drmtap_dl::get().is_some().to_string();
+        #[cfg(not(all(target_os = "linux", feature = "drm")))]
         return false.to_string();
     } else if key == "transfer-job-id" {
         return base::fs::get_next_job_id().to_string();
@@ -3317,6 +3329,8 @@ pub mod server_side {
         custom_client_config: JString,
     ) {
         log::debug!("startServer from jvm");
+        // Started at boot, the service runs without the Flutter side and its `initialize`.
+        crate::common::init_sodium();
         let mut env = env;
         if let Ok(app_dir) = env.get_string(&app_dir) {
             *config::APP_DIR.write().unwrap() = app_dir.into();
@@ -3415,5 +3429,23 @@ pub mod server_side {
         _class: JClass,
     ) -> jboolean {
         jboolean::from(crate::server::is_clipboard_service_ok())
+    }
+
+    /// Keeps `enable-keyboard` in step with InputService when the Flutter UI is not running.
+    #[no_mangle]
+    pub unsafe extern "system" fn Java_ffi_FFI_setInputServiceOpen(
+        _env: JNIEnv,
+        _class: JClass,
+        open: jboolean,
+    ) {
+        // Config must not load before startServer sets APP_DIR; MainService syncs again after it.
+        if config::APP_DIR.read().unwrap().is_empty() {
+            return;
+        }
+        let key = super::keys::OPTION_ENABLE_KEYBOARD;
+        let value = if open == 0 { "N" } else { "Y" };
+        if let Err(e) = super::main_set_option(key.to_owned(), value.to_owned()) {
+            log::error!("Failed to sync input service state: {}", e);
+        }
     }
 }

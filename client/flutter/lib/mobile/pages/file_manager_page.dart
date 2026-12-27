@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../../common/widgets/funti_zip.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_breadcrumb/flutter_breadcrumb.dart';
 import 'package:flutter_hbb/models/file_model.dart';
@@ -8,8 +9,11 @@ import 'package:get/get.dart';
 import 'package:toggle_switch/toggle_switch.dart';
 
 import '../../common.dart';
+import '../../common/widgets/funti_photo.dart';
 import '../../common/widgets/dialog.dart';
+import '../../common/widgets/funti_usage.dart';
 import '../../consts.dart';
+import '../../funti/file_rules.dart';
 import '../../utils/android_documents.dart';
 
 class FileManagerPage extends StatefulWidget {
@@ -731,6 +735,23 @@ class _FileManagerViewState extends State<FileManagerView> {
   FileController get controller => widget.controller;
   SelectedItems get _selectedItems => widget.controller.selectedItems;
 
+  void _preview(Entry entry) {
+    final source = controller;
+    bool valid() => mounted && controller == source &&
+        widget.selectMode.value == SelectMode.none &&
+        source.directory.value.entries.contains(entry);
+    if (!valid()) return;
+    gFFI.dialogManager.show(funtiPhotoDialog(
+        entry, source.isLocal, gFFI.fileModel.funtiThumbs, onSelect: () {
+      if (!valid()) return;
+      setState(() {
+        _selectedItems.clear();
+        widget.selectMode.toggle(source.isLocal);
+        _selectedItems.add(entry);
+      });
+    }), backDismiss: true);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -750,11 +771,16 @@ class _FileManagerViewState extends State<FileManagerView> {
             if (index >= entries.length) {
               return listTail();
             }
+            final entry = entries[index];
+            final preview = funtiMobilePreview(entry.name, entry.size,
+                file: entry.isFile,
+                selecting: widget.selectMode.value != SelectMode.none);
             var selected = false;
             if (widget.selectMode.value != SelectMode.none) {
               selected = _selectedItems.items.contains(entries[index]);
             }
 
+            final zipEntry = entries[index];
             final sizeStr = entries[index].isFile
                 ? readableFileSize(entries[index].size.toDouble())
                 : "";
@@ -807,19 +833,34 @@ class _FileManagerViewState extends State<FileManagerView> {
                             icon: Icon(Icons.more_vert),
                             itemBuilder: (context) {
                               return [
+                                if (preview)
+                                  PopupMenuItem(
+                                    child: Text(translate('funti-ft-preview')),
+                                    value: 'preview',
+                                  ),
                                 PopupMenuItem(
                                   child: Text(translate("Delete")),
                                   value: "delete",
                                 ),
+                                if (!isLocal && zipEntry.isFile &&
+                                    gFFI.fileModel.zipReader
+                                        .available(zipEntry.name))
+                                  PopupMenuItem(
+                                    child: Text(translate('funti-zip-list')),
+                                    value: 'list-zip',
+                                  ),
                                 PopupMenuItem(
                                   child: Text(translate("Multi Select")),
                                   value: "multi_select",
                                 ),
-                                PopupMenuItem(
-                                  child: Text(translate("Properties")),
-                                  value: "properties",
-                                  enabled: false,
-                                ),
+                                if (entries[index].isFile ||
+                                    entries[index].entryType == 0)
+                                  PopupMenuItem(
+                                    child: Text(translate(entries[index].isFile
+                                        ? 'funti-ft-size'
+                                        : 'funti-ft-usage')),
+                                    value: 'usage',
+                                  ),
                                 if (!entries[index].isDrive &&
                                     versionCmp(gFFI.ffiModel.pi.version,
                                             "1.3.0") >=
@@ -831,14 +872,28 @@ class _FileManagerViewState extends State<FileManagerView> {
                               ];
                             },
                             onSelected: (v) {
-                              if (v == "delete") {
+                              if (v == 'preview') {
+                                _preview(entry);
+                              } else if (v == "delete") {
                                 final items = SelectedItems(isLocal: isLocal);
                                 items.add(entries[index]);
                                 controller.removeAction(items);
+                              } else if (v == 'list-zip' && mounted &&
+                                  !isLocal && controller.directory.value.entries
+                                      .contains(zipEntry)) {
+                                showZipList(gFFI.dialogManager,
+                                    gFFI.fileModel.zipReader, zipEntry);
                               } else if (v == "multi_select") {
                                 _selectedItems.clear();
                                 widget.selectMode.toggle(isLocal);
                                 setState(() {});
+                              } else if (v == 'usage' && mounted) {
+                                final source = controller;
+                                final item = entries[index];
+                                showFuntiUsage(source, [item], gFFI.dialogManager,
+                                    () => mounted && controller == source &&
+                                        source.directory.value.entries
+                                            .contains(item));
                               } else if (v == "rename") {
                                 controller.renameAction(
                                     entries[index], isLocal);
@@ -863,6 +918,10 @@ class _FileManagerViewState extends State<FileManagerView> {
                 onLongPress: entries[index].isDrive
                     ? null
                     : () {
+                        if (preview) {
+                          _preview(entry);
+                          return;
+                        }
                         _selectedItems.clear();
                         widget.selectMode.toggle(isLocal);
                         if (widget.selectMode.value != SelectMode.none) {
@@ -1015,40 +1074,64 @@ class BottomSheetBody extends StatelessWidget {
     final _actions = actions ?? [];
     return BottomSheet(
       builder: (BuildContext context) {
+        final mediaQuery = MediaQuery.of(context);
+        final view = View.maybeOf(context);
+        final viewBottomPadding = view != null && view.devicePixelRatio > 0
+            ? view.padding.bottom / view.devicePixelRatio
+            : 0.0;
+        final bottomInset = mediaQuery.padding.bottom > viewBottomPadding
+            ? mediaQuery.padding.bottom
+            : viewBottomPadding;
         return Container(
-            height: 65,
-            alignment: Alignment.centerLeft,
             decoration: BoxDecoration(
                 color: MyTheme.accent50,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(10))),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: 15),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      leading,
-                      SizedBox(width: 16),
-                      Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
+            child: SafeArea(
+              top: false,
+              minimum: EdgeInsets.only(bottom: bottomInset),
+              child: Container(
+                height: 65,
+                alignment: Alignment.centerLeft,
+                padding: EdgeInsets.symmetric(horizontal: 15),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Row(
                         children: [
-                          Text(title, style: TextStyle(fontSize: 18)),
-                          Text(text,
-                              style: TextStyle(fontSize: 14)) // TODO color
+                          leading,
+                          SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 18)),
+                                Text(text,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 14)) // TODO color
+                              ],
+                            ),
+                          )
                         ],
-                      )
-                    ],
-                  ),
-                  Row(children: () {
-                    _actions.add(IconButton(
-                      icon: Icon(Icons.cancel_outlined),
-                      onPressed: onCanceled,
-                    ));
-                    return _actions;
-                  }())
-                ],
+                      ),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ..._actions,
+                        IconButton(
+                          icon: Icon(Icons.cancel_outlined),
+                          onPressed: onCanceled,
+                        ),
+                      ],
+                    )
+                  ],
+                ),
               ),
             ));
       },

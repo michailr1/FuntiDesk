@@ -258,7 +258,10 @@ try {
         assert.equal(await page.locator('#files-open').isVisible(),false);assert.equal(await page.locator('#disconnect').isEnabled(),true);
         send({misc:{permission_info:{permission:4,enabled:true}}});await page.locator('#files-open').waitFor({state:'visible'});
       }
+      const stats = page.locator(phone ? "#phone-state + small" : "#status + small");
+      await stats.filter({hasText: /VP9 .* FPS .* Mbit\/s/}).waitFor({state:"attached"});
       await page.locator(phone?'#phone-end':'#disconnect').click();await page.locator('#connect:enabled').waitFor();
+      assert.equal(await stats.count(), 0);
       if(phone){
         assert.equal(await page.evaluate(()=>window.wakeReleases),1);assert.equal(await page.locator('#phone-text').inputValue(),'');
         await page.locator('#password').fill(password);await page.locator('#connect').click();await page.locator('body.phone-session').waitFor();

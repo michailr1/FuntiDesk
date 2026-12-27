@@ -12,6 +12,7 @@ import 'package:path/path.dart' as path;
 import 'package:flutter_hbb/web/dummy.dart'
     if (dart.library.html) 'package:flutter_hbb/web/web_unique.dart';
 
+import '../funti/zip_reader.dart';
 import '../consts.dart';
 import '../utils/android_documents.dart';
 import 'model.dart';
@@ -78,6 +79,10 @@ class FileModel {
   // FUNTIDESK (ADR-017): previews of the other computer's pictures.
   late final funtiThumbs = FuntiThumbnails(() => getSessionID());
 
+  late final zipReader = FuntiZipReader((id, path, offset) =>
+      bind.sessionFuntiListZip(
+          sessionId: sessionId, id: id, path: path, offset: offset));
+
   FileModel(this.parent) {
     getSessionID = () => parent.target!.sessionId;
     getDialogManager = () => parent.target?.dialogManager;
@@ -101,6 +106,7 @@ class FileModel {
   }
 
   Future<void> onReady() async {
+    funtiThumbs.resetSession();
     fileFetcher.beginRemoteSession();
     await evtLoop.onReady();
     if (!isWeb) await localController.onReady();
@@ -108,7 +114,9 @@ class FileModel {
   }
 
   Future<void> close() async {
+    funtiThumbs.resetSession();
     await evtLoop.close();
+    zipReader.reset();
     parent.target?.dialogManager.dismissAll();
     await localController.close();
     await remoteController.close();
@@ -353,16 +361,6 @@ class FileModel {
   }
 }
 
-// FUNTIDESK (ADR-017): pictures that get a preview, as on the other side.
-const funtiThumbMaxFileSize = 50 * 1024 * 1024;
-const _funtiPictureExtensions = {'jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'};
-
-bool funtiIsPicture(String name) {
-  final dot = name.lastIndexOf('.');
-  return dot >= 0 &&
-      _funtiPictureExtensions.contains(name.substring(dot + 1).toLowerCase());
-}
-
 /// Previews of remote pictures, asked for the rows on screen only: at most
 /// two requests at a time, the newest first; rows scrolled away before
 /// their turn drop out. Kept in memory until the window closes.
@@ -383,6 +381,19 @@ class FuntiThumbnails {
   final _inFlight = <int, String>{};
   int _nextId = 1;
   int _timeouts = 0;
+
+  // Mobile reuses the same model across peers. Never reuse their images
+  // or request IDs. Late replies and timers will miss the cleared map.
+  void resetSession() {
+    _cache.clear();
+    _queue.clear();
+    _inFlight.clear();
+    _timeouts = 0;
+    for (final request in _waiting.values) {
+      request.complete(null);
+    }
+    _waiting.clear();
+  }
 
   /// An older FuntiDesk on the other side does not answer.
   bool get unsupported => _timeouts >= 3;
@@ -2363,7 +2374,9 @@ List<Entry> _sortList(List<Entry> list, SortBy sortType, bool ascending) {
     return ascending ? list : list.reversed.toList();
   } else if (sortType == SortBy.type) {
     // making list of only folders.
-    final dirs = list.where((element) => element.isDirectory).toList();
+    final dirs = list
+        .where((element) => element.isDirectory || element.isDrive)
+        .toList();
 
     // sorting folders by name.
     dirs.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
@@ -2388,7 +2401,9 @@ List<Entry> _sortList(List<Entry> list, SortBy sortType, bool ascending) {
     }
 
     // making list of only folders.
-    final dirs = list.where((element) => element.isDirectory).toList();
+    final dirs = list
+        .where((element) => element.isDirectory || element.isDrive)
+        .toList();
     // sorting folder list by name.
     dirs.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 

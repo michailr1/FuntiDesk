@@ -45,7 +45,7 @@
     {
       "file": "connect/index.html",
       "bytes": 13009,
-      "sha256": "196922fae4101fff19b5cae238197a8ab0aeb572b83560a591b28b9bcbf5582d",
+      "sha256": "b4000f9e400a7aa64b2db6a614096add847818ad78eb3db82b402059194fcf8a",
       "content_type": "text/html"
     },
     {
@@ -62,8 +62,8 @@
     },
     {
       "file": "connect/session.js",
-      "bytes": 1183257,
-      "sha256": "eec199a992230767bd75d04899a12446a77b6b39ec425f3ea921df894e7c7ab6",
+      "bytes": 1189930,
+      "sha256": "4a7dff1e7cd7b7cb479fc6f41fb194f670ad4324224a2bc741d61cb1ecb942eb",
       "content_type": "text/javascript"
     },
     {

@@ -16,3 +16,19 @@ regexes = [
   '''^crypto_kdf_blake2b_BYTES_MAX$''',
   '''^crypto_kdf_hkdf_sha512_BYTES_MAX$''',
 ]
+
+# Public RustDesk examples, not secrets: the sample server key in the
+# "id_input_tip" text of every language and the base64 "foobar.,2" of the
+# custom-client name tests. Paths cover upstream history (src/...) and our
+# tree (client/src/...); only these exact values of this one rule.
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+description = "Public RustDesk example keys in translations and custom-client tests"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^(client/)?src/(lang/[a-zA-Z_]+(\.rs)?|(custom_server|license|tr)\.rs)$''']
+regexes = [
+  '''^5Qbwsde3unUcJBtrx9ZkvUmwFNoExHzpryHuPUdqlWM=(\.|\.Als)?$''',
+  '''^Zm9vYmFyLiwyCg==(\.exe)?$''',
+]

@@ -14,8 +14,10 @@ version = "0.0.0"
 edition = "2021"
 [dependencies]
 serde_json = "1.0"
+zip = { version = "=0.6.6", default-features = false, features = ["deflate"] }
 TOML
 cat > "$work/src/lib.rs" <<RS
+#[path = "$root/client/src/funti_zip/index.rs"] pub mod zip_index;
 #[path = "$root/client/src/funti_journal/store.rs"] pub mod journal_store;
 #[path = "$root/client/src/funti_wake/devices.rs"] pub mod wake_devices;
 #[path = "$root/client/src/funti_admin/rules.rs"] pub mod admin_rules;

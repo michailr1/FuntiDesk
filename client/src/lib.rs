@@ -46,12 +46,17 @@ mod funti_network;
 // FUNTIDESK: one-time separation from a RustDesk on the same machine.
 #[cfg(any(windows, target_os = "linux"))]
 mod funti_separation;
+// FUNTIDESK (ADR-018): the owner's signature on a release.
+#[cfg_attr(not(windows), allow(dead_code))]
+mod funti_release_sig;
 // FUNTIDESK: paste files from the clipboard in the file transfer window.
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod funti_clipboard_files;
 // FUNTIDESK (ADR-017): picture previews in the file transfer window.
 #[cfg(not(target_os = "ios"))]
 mod funti_thumbnail;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+mod funti_zip;
 // FUNTIDESK (ADR-024): service connections of the administrator's workplace.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod funti_service;
