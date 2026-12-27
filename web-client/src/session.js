@@ -3,6 +3,7 @@ import {t, language} from './i18n.js';
 import { Socket } from './socket.js';
 import { ready, wire, rendezvous, SERVER_KEY, handshake, passwordProof, wipe } from './protocol.js';
 
+const VP9 = { codec: 'vp09.00.10.08', optimizeForLatency: true };
 const ORIGIN = 'wss://desk.funti.cc';
 export class Session {
   constructor(canvas, onState) {
@@ -10,6 +11,8 @@ export class Session {
     this.canvas = canvas; this.onState = onState; this.closed = false;
     this.sockets = []; this.keys = null; this.decoder = null; this.connected = false; this.firstFrame = false;
     this.keyboard = null; this.filesAllowed = null; this.screen = { x: 0, y: 0 }; this.pendingFrames = 0;
+    this.packetSizes = [];
+    this.lastDraw = -Infinity;
   }
   async start(id, password, recovery = null) {
     await ready;
@@ -19,7 +22,7 @@ export class Session {
     const capability = await VideoDecoder.isConfigSupported({ codec: 'vp09.00.10.08' });
     if (!capability.supported || this.closed) throw new Error('unsupported_browser');
     this.decoder = new VideoDecoder({ output: (frame) => this.draw(frame), error: () => this.fail('video_error') });
-    this.decoder.configure({ codec: 'vp09.00.10.08', optimizeForLatency: true });
+    this.decoder.configure(VP9);
     this.onState(t('Соединяемся с компьютером…'));
     const signal = new Socket(ORIGIN + '/ws/rendezvous', rendezvous); this.sockets.push(signal);
     await signal.opened;
@@ -76,13 +79,22 @@ export class Session {
       }
       if (message.misc?.permission_info?.permission === 4) { this.filesAllowed = message.misc.permission_info.enabled === true; this.onFilePermission?.(); }
       if (message.misc?.close_reason) throw new Error('remote_closed');
-      if (message.misc?.switch_display) { this.screen = message.misc.switch_display; this.decoder.reset(); this.decoder.configure({ codec: 'vp09.00.10.08', optimizeForLatency: true }); }
+      if (message.misc?.switch_display) this.switchScreen(message.misc.switch_display);
       if (message.video_frame && this.connected) this.video(message.video_frame);
     }
   }
+  switchScreen(screen) {
+    this.screen = screen;
+    this.decoder.reset();
+    this.decoder.configure(VP9);
+    this.pendingFrames = 0;
+    this.packetSizes.length = 0;
+    this.lastDraw = -Infinity;
+  }
   video(video) {
     if (!video.vp9s?.frames?.length || video.vp9s.frames.length > 128) throw new Error('unsupported_video');
-    if (this.decoder.decodeQueueSize > 60) throw new Error('video_overflow');
+    if (this.decoder.decodeQueueSize > 60 || this.pendingFrames > 60) throw new Error('video_overflow');
+    this.packetSizes.push(video.vp9s.frames.length);
     for (const frame of video.vp9s.frames) {
       if (!frame.data?.length || !Number.isSafeInteger(Number(frame.pts || 0))) throw new Error('invalid_video');
       this.pendingFrames++;
@@ -96,14 +108,27 @@ export class Session {
       if (this.closed) return;
       const { displayWidth: w, displayHeight: h } = frame;
       if (w <= 0 || h <= 0 || w > 8192 || h > 8192 || w * h > 33554432) { this.fail('invalid_video'); return; }
-      const resized = this.canvas.width !== w || this.canvas.height !== h;
-      this.canvas.width = w; this.canvas.height = h;
-      if (resized) this.onScreen?.();
-      this.canvas.getContext('2d', { alpha: false }).drawImage(frame, 0, 0);
-      this.stats.drawn(performance.now());
-      if (!this.firstFrame) this.onFirstFrame?.();
-      this.firstFrame = true;
-      if (--this.pendingFrames === 0) this.socket.send({ misc: { video_received: true } });
+      const now = performance.now();
+      this.pendingFrames--;
+      // Decode all references. While catching up, paint at most once per
+      // 16 ms, always showing the final frame even when the screen goes idle.
+      if (!this.pendingFrames || now - this.lastDraw >= 16) {
+        if (this.canvas.width !== w || this.canvas.height !== h) {
+          this.canvas.width = w;
+          this.canvas.height = h;
+          this.onScreen?.();
+        }
+        this.canvas.getContext('2d', { alpha: false }).drawImage(frame, 0, 0);
+        this.lastDraw = now;
+        this.stats.drawn(performance.now());
+        if (!this.firstFrame) this.onFirstFrame?.();
+        this.firstFrame = true;
+      }
+      // The host sends a VideoFrame packet, possibly with several VP9 chunks.
+      if (--this.packetSizes[0] === 0) {
+        this.packetSizes.shift();
+        this.socket.send({ misc: { video_received: true } });
+      }
     } catch { this.fail('video_error'); } finally { frame.close(); }
   }
   input(value) {
