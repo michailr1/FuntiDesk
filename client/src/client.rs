@@ -531,6 +531,35 @@ impl Client {
             );
             return Ok(((conn, true, pk, None, "TCP"), (0, "".to_owned()), false));
         }
+        // FUNTIDESK (ADR-029): try the last verified LAN/VPN address once.
+        // Bound both TCP and identity verification; an obsolete address must
+        // not block the normal signed rendezvous path.
+        #[cfg(windows)]
+        if server_override.is_none()
+            && other_server.is_empty()
+            && conn_type == ConnType::DEFAULT_CONN
+            && !interface.is_force_relay()
+            && crate::get_tcp_punch_enabled()
+        {
+            let saved = interface.get_lch().read().unwrap()
+                .get_option(crate::funti_direct::OPTION_ADDRESS);
+            if let Some(addr) = crate::funti_direct::rules::saved_endpoint(
+                &saved, (RELAY_PORT + 1) as u16,
+            ) {
+                if let Some(record) = crate::funti_direct::recall(peer) {
+                    const BUDGET_MS: u64 = 350;
+                    let attempt = async {
+                        let mut stream = connect_tcp_local(addr.to_string(), None, BUDGET_MS).await?;
+                        let pk = Self::secure_connection(peer, record, key, &mut stream).await?;
+                        Ok::<_, hbb_common::anyhow::Error>((stream, pk))
+                    };
+                    if let Ok(Ok((stream, pk))) = timeout(BUDGET_MS, attempt).await {
+                        log::info!("FuntiDesk: verified saved direct route");
+                        return Ok(((stream, true, pk, None, "TCP"), (0, String::new()), false));
+                    }
+                }
+            }
+        }
         let (rendezvous_server, servers, contained) = if let Some(forced) = server_override {
             forced
         } else if other_server.is_empty() {
