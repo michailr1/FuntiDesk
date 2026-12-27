@@ -10,6 +10,7 @@
 
 | Где | Что | Проверка |
 |---|---|---|
+| `virtual_display_manager.rs`, `desktop_setting_page.dart` | Windows → Безопасность → Виртуальный монитор. Установка IDD требует локального `allow-funti-monitor-driver=Y`. Имеющийся исправный Amyuni используется без переустановки. | Чистая Windows без монитора, режим приватности, повтор после разрешения и отзыва |
 | `client/libs/hbb_common/src/config.rs` | сервер `desk.funti.cc` и его ключ зашиты, без запасных публичных серверов; имя `FuntiDesk`; профиль RustDesk никогда не читается, на macOS переносится только прежний каталог самого FuntiDesk | `test-r12-production-binding.sh`, `test-funtidesk-product-identity.sh` |
 | `client/src/client.rs` (`secure_connection`), `client/src/server.rs` (`identity_handshake`) | рукопожатие только шифрованное, только со встроенным ключом сервера; любой сбой — отказ; WebRTC — отказ | `test-r10-fail-closed.sh` |
 | `client/src/client.rs` (relay) | relay всегда `secure = true`; при сбое прямого рукопожатия — одна попытка через relay | `test-r10-fail-closed.sh` |
