@@ -33,6 +33,35 @@ String funtiFreeName(String name, bool Function(String) taken) {
   }
 }
 
+/// Aggregate only the first level of a recursive listing. Backslash is a
+/// valid character in Unix filenames. All names are display-only.
+class FuntiUsage {
+  final bool windows;
+  FuntiUsage(this.windows);
+
+  final _bytes = <String, int>{};
+  int total = 0;
+  int files = 0;
+
+  void add(String relative, int bytes) {
+    final path = windows ? relative.replaceAll('\\', '/') : relative;
+    final slash = path.indexOf('/');
+    final group = slash < 0 ? path : path.substring(0, slash + 1);
+    _bytes[group] = (_bytes[group] ?? 0) + bytes;
+    total += bytes;
+    files++;
+  }
+
+  List<MapEntry<String, int>> largest() {
+    final rows = _bytes.entries.toList()
+      ..sort((a, b) {
+        final size = b.value.compareTo(a.value);
+        return size == 0 ? a.key.compareTo(b.key) : size;
+      });
+    return rows.take(10).toList();
+  }
+}
+
 /// What to do with names already in the target folder.
 enum FuntiConflict { replace, keepBoth, skip }
 
