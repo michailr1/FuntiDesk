@@ -1142,6 +1142,13 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                 if (widget.part == _FuntiPart.main) ...[
                   password(context),
                   permissions(context),
+                  // FUNTIDESK: opt in locally before a session can install a driver.
+                  if (isWindows && bind.mainIsInstalled())
+                    _Card(title: 'funti-monitor-driver', children: [
+                      _OptionCheckBox(context, 'funti-monitor-driver-allow',
+                          'allow-funti-monitor-driver', enabled: !locked),
+                      _funtiNote('funti-monitor-driver-note'),
+                    ]),
                   // FUNTIDESK (ADR-020): journal of incoming connections.
                   _Card(title: 'funti-journal-title', children: [
                     _funtiNote('funti-journal-note'),
