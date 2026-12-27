@@ -44,7 +44,7 @@ test('switch removes stale decoder work and presents the new display immediately
   session.pendingFrames = 1;
   session.packetSizes.push(1);
   emit(4, 48);
-  assert.deepEqual(events, ['resize', 4, 'ack', 'close']);
+  assert.deepEqual(events, ['ack', 'resize', 4, 'ack', 'close']);
   session.close();
   emit(5);
   assert.equal(events.at(-1), 'close');

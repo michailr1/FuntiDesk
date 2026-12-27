@@ -75,6 +75,8 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use crate::virtual_display_manager;
 pub type Sender = mpsc::UnboundedSender<(Instant, Arc<Message>)>;
 
+// FUNTIDESK: flow control for acknowledged VP9 packets in the browser.
+mod funti_video;
 #[cfg(target_os = "linux")]
 mod linux_terminal;
 mod trusted_devices;
@@ -462,6 +464,7 @@ pub struct Connection<'a> {
     tx_input: std_mpsc::Sender<MessageInput>,
     // handle input messages
     video_ack_required: bool,
+    web_window: Option<funti_video::FrameWindow>,
     server_audit_conn: String,
     server_audit_file: String,
     controlled_context: Option<ControlledContext>,
@@ -699,6 +702,7 @@ impl Connection<'_> {
             show_my_cursor: false,
             tx_input,
             video_ack_required: false,
+            web_window: None,
             server_audit_conn: "".to_owned(),
             server_audit_file: "".to_owned(),
             controlled_context,
@@ -1193,6 +1197,26 @@ impl Connection<'_> {
                     if let Err(err) = conn.stream.send(&value as &Message).await {
                         conn.on_close(&err.to_string(), false).await;
                         break;
+                    }
+                    // FUNTIDESK: only grant another send after the socket accepted this one.
+                    if let Some(window) = &mut conn.web_window {
+                        let release = match &value.union {
+                            Some(message::Union::VideoFrame(vf)) => {
+                                let display = vf.display as usize;
+                                let fps = video_service::VIDEO_QOS.lock().unwrap().fps();
+                                window.sent(display, instant.into(), conn.network_delay, fps)
+                                    .then_some(display)
+                            }
+                            Some(message::Union::Misc(m))
+                                if matches!(&m.union, Some(misc::Union::SwitchDisplay(_))) =>
+                            {
+                                window.switch_screen(instant.into())
+                            }
+                            _ => None,
+                        };
+                        if let Some(display) = release {
+                            video_service::notify_video_frame_fetched(display, id, Some(instant.into()));
+                        }
                     }
                 },
                 Some((instant, value)) = rx.recv() => {
@@ -3256,6 +3280,14 @@ impl Connection<'_> {
             self.options_in_login = Some(o.clone());
         }
         self.video_ack_required = lr.video_ack_required;
+        // FUNTIDESK: earlier Web clients confirm a drained decoder, not each packet.
+        self.web_window = funti_video::supports_window(
+            lr.video_ack_required,
+            &lr.my_platform,
+            &lr.my_name,
+            &lr.version,
+        )
+        .then(funti_video::FrameWindow::default);
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -4457,11 +4489,22 @@ impl Connection<'_> {
                             self.update_auto_disconnect_timer();
                         }
                     }
-                    Some(misc::Union::VideoReceived(_)) => {
-                        video_service::notify_video_frame_fetched_by_conn_id(
-                            self.inner.id,
-                            Some(Instant::now().into()),
-                        );
+                    Some(misc::Union::VideoReceived(received)) => {
+                        if let Some(window) = &mut self.web_window {
+                            if received {
+                                let now = std::time::Instant::now();
+                                if let Some(display) = window.acknowledged(now) {
+                                    video_service::notify_video_frame_fetched(
+                                        display, self.inner.id, Some(now),
+                                    );
+                                }
+                            }
+                        } else {
+                            video_service::notify_video_frame_fetched_by_conn_id(
+                                self.inner.id,
+                                Some(Instant::now().into()),
+                            );
+                        }
                     }
                     Some(misc::Union::RestartRemoteDevice(_)) => {
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]

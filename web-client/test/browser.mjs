@@ -66,6 +66,8 @@ try {
         const value=decode(wire,decrypt(bytes,++receiveCount,keys[0]));
         if(value.login_request){
           assert.equal(value.login_request.username,id);assert.equal(value.login_request.option.disable_clipboard,2);
+          assert.equal(value.login_request.version, '1.5.5');
+          assert.equal(value.login_request.video_ack_required, true);
           logins.push(value.login_request);const correct=await passwordProof(hostPassword,hostSalt,challenge);
           if(!sodium.memcmp(correct,value.login_request.password)){send({login_response:{error:'Wrong Password'}});return;}
           send({login_response:{peer_info:{hostname:'Fixture',platform:'Windows',current_display:0,displays:[{width:32,height:32,x:0,y:0}]}}});

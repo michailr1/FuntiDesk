@@ -4,6 +4,8 @@ import {t, language} from './i18n.js';
 import { Socket } from './socket.js';
 import { ready, wire, rendezvous, SERVER_KEY, handshake, passwordProof, wipe } from './protocol.js';
 
+// 1.5.5 is the first Web client acknowledging each VP9 packet separately.
+const WEB_VERSION = '1.5.5';
 const VP9 = { codec: 'vp09.00.10.08', optimizeForLatency: true };
 const ORIGIN = 'wss://desk.funti.cc';
 export class Session {
@@ -31,7 +33,7 @@ export class Session {
     this.onState(t('Соединяемся с компьютером…'));
     const signal = new Socket(ORIGIN + '/ws/rendezvous', rendezvous); this.sockets.push(signal);
     await signal.opened;
-    signal.send({ punch_hole_request: { id, licence_key: SERVER_KEY, conn_type: 0, nat_type: 2, force_relay: true, version: '1.5.0' } });
+    signal.send({ punch_hole_request: { id, licence_key: SERVER_KEY, conn_type: 0, nat_type: 2, force_relay: true, version: WEB_VERSION } });
     const reply = await signal.next(); signal.close();
     const relay = reply.relay_response;
     if (!relay?.uuid || !relay.pk?.length || relay.refuse_reason) throw new Error('computer_unavailable');
@@ -52,7 +54,7 @@ export class Session {
     if (this.closed) { wipe(proof); return; }
     try {
       socket.send({ login_request: { username: id, my_id: recovery?.auth.clientId || 'web-' + crypto.randomUUID(), ...(recovery ? { session_id: recovery.auth.sessionId } : {}), my_name: 'FuntiDesk Web',
-        password: proof, version: '1.5.0', my_platform: 'Web', video_ack_required: true,
+        password: proof, version: WEB_VERSION, my_platform: 'Web', video_ack_required: true,
         option: { image_quality: 3, show_remote_cursor: 2, disable_audio: 2, disable_clipboard: 2, enable_file_transfer: 1,
           disable_camera: 2, supported_decoding: { ability_vp9: 1, prefer: 1 }, custom_fps: 30 },
       } });
@@ -97,6 +99,11 @@ export class Session {
     this.decoder.reset();
     this.decoder.configure(VP9);
     this.pendingFrames = 0;
+    // A reset cancels outstanding output callbacks. Return those packet
+    // credits before accepting frames from the next display.
+    for (let i = 0; i < this.packetSizes.length; i++) {
+      this.socket.send({ misc: { video_received: true } });
+    }
     this.packetSizes.length = 0;
     this.lastDraw = -Infinity;
   }
