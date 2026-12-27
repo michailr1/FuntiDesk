@@ -87,3 +87,7 @@ bool funtiIsPicture(String name) {
 
 bool funtiCanPreview(String name, int size) =>
     size > 0 && size <= funtiThumbMaxFileSize && funtiIsPicture(name);
+
+bool funtiMobilePreview(String name, int size,
+        {required bool file, required bool selecting}) =>
+    file && !selecting && funtiCanPreview(name, size);

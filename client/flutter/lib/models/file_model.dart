@@ -101,6 +101,7 @@ class FileModel {
   }
 
   Future<void> onReady() async {
+    funtiThumbs.resetSession();
     fileFetcher.beginRemoteSession();
     await evtLoop.onReady();
     if (!isWeb) await localController.onReady();
@@ -108,6 +109,7 @@ class FileModel {
   }
 
   Future<void> close() async {
+    funtiThumbs.resetSession();
     await evtLoop.close();
     parent.target?.dialogManager.dismissAll();
     await localController.close();
@@ -373,6 +375,19 @@ class FuntiThumbnails {
   final _inFlight = <int, String>{};
   int _nextId = 1;
   int _timeouts = 0;
+
+  // Mobile reuses the same model across peers. Never reuse their images
+  // or request IDs. Late replies and timers will miss the cleared map.
+  void resetSession() {
+    _cache.clear();
+    _queue.clear();
+    _inFlight.clear();
+    _timeouts = 0;
+    for (final request in _waiting.values) {
+      request.complete(null);
+    }
+    _waiting.clear();
+  }
 
   /// An older FuntiDesk on the other side does not answer.
   bool get unsupported => _timeouts >= 3;
