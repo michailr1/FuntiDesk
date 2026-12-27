@@ -1,5 +1,7 @@
 // English UI strings. Keys are the original Russian messages.
 export default {
+  "Первый кадр": "First frame",
+  "Очередь": "Queue",
   "Подключиться к компьютеру — FuntiDesk": "Connect to a computer — FuntiDesk",
   "Личный кабинет": "My account",
   "Подключиться к компьютеру": "Connect to a computer",

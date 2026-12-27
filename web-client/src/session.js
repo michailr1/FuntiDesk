@@ -65,7 +65,11 @@ export class Session {
         this.onState(t('Подключено. Нажмите на экран для управления.'), true);
       }
       if (message.cursor_position) this.onCursor?.(message.cursor_position);
-      if (message.test_delay && !message.test_delay.from_client) socket.send({ test_delay: message.test_delay });
+      if (message.test_delay && !message.test_delay.from_client) {
+        const delay = message.test_delay.last_delay;
+        if (delay > 0) this.stats.rttMs = delay;
+        socket.send({ test_delay: message.test_delay });
+      }
       if (message.misc?.permission_info && (message.misc.permission_info.permission || 0) === 0) {
         this.keyboard = message.misc.permission_info.enabled === true;
         if (!this.keyboard) this.onState(t('Компьютер разрешил только просмотр.'), true);
@@ -82,6 +86,7 @@ export class Session {
     for (const frame of video.vp9s.frames) {
       if (!frame.data?.length || !Number.isSafeInteger(Number(frame.pts || 0))) throw new Error('invalid_video');
       this.pendingFrames++;
+      this.stats.peakQueue = Math.max(this.stats.peakQueue, this.pendingFrames);
       this.stats.bytes += frame.data.length;
       this.decoder.decode(new EncodedVideoChunk({ type: frame.key ? 'key' : 'delta', timestamp: Number(frame.pts || 0) * 1000, data: frame.data }));
     }
@@ -95,7 +100,7 @@ export class Session {
       this.canvas.width = w; this.canvas.height = h;
       if (resized) this.onScreen?.();
       this.canvas.getContext('2d', { alpha: false }).drawImage(frame, 0, 0);
-      this.stats.draws++;
+      this.stats.drawn(performance.now());
       if (!this.firstFrame) this.onFirstFrame?.();
       this.firstFrame = true;
       if (--this.pendingFrames === 0) this.socket.send({ misc: { video_received: true } });

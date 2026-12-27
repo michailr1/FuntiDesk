@@ -20,7 +20,10 @@ function monitorVideo(session) {
     const rates = session.stats.sample(performance.now());
     if (!rates || !session.firstFrame || active !== session) return;
     line.textContent = 'VP9 · ' + canvas.width + '×' + canvas.height +
-      ' · ' + rates.fps.toFixed(1) + ' FPS · ' + rates.mbps.toFixed(2) + ' Mbit/s';
+      ' · ' + rates.fps.toFixed(1) + ' FPS · ' + rates.mbps.toFixed(2) + ' Mbit/s' +
+      (session.stats.rttMs === null ? '' : ' · RTT ' + session.stats.rttMs + ' ms') +
+      ' · ' + t('Первый кадр') + ' ' + session.stats.firstFrameMs + ' ms' +
+      ' · ' + t('Очередь') + ' ' + rates.peakQueue;
   }, 1000);
   session.onStatsStop = () => { clearInterval(timer); line.remove(); };
 }
