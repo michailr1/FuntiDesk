@@ -4156,10 +4156,15 @@ pub fn start_video_thread<F, T>(
         let mut count = 0;
         let mut duration = std::time::Duration::ZERO;
         let mut skip_beginning = 0;
+        // FUNTIDESK: each display has a separate decoder and presentation clock.
+        #[cfg(windows)]
+        let mut last_paint: Option<std::time::Instant> = None;
         loop {
             if let Ok(data) = video_receiver.recv() {
                 match data {
                     MediaData::VideoFrame(_) | MediaData::VideoQueue => {
+                        #[cfg(windows)]
+                        let queued_delta = matches!(&data, MediaData::VideoQueue);
                         let vf = match data {
                             MediaData::VideoFrame(vf) => {
                                 *discard_queue.write().unwrap() = false;
@@ -4199,12 +4204,26 @@ pub fn start_video_thread<F, T>(
                             let format_changed = handler.decoder.format() != format;
                             match handler.handle_frame(vf, &mut pixelbuffer, &mut tmp_chroma) {
                                 Ok(true) => {
-                                    video_callback(
-                                        display,
-                                        &mut handler.rgb,
-                                        handler.texture.texture,
-                                        pixelbuffer,
-                                    );
+                                    // FUNTIDESK: consume every reference and recording frame.
+                                    // Avoid redundant uploads only when more deltas are pending.
+                                    #[cfg(windows)]
+                                    let paint = !queued_delta || is_view_camera || format_changed
+                                        || video_queue.read().unwrap().is_empty()
+                                        || last_paint.map_or(true, |t| t.elapsed() >= Duration::from_millis(8));
+                                    #[cfg(not(windows))]
+                                    let paint = true;
+                                    if paint {
+                                        video_callback(
+                                            display,
+                                            &mut handler.rgb,
+                                            handler.texture.texture,
+                                            pixelbuffer,
+                                        );
+                                        #[cfg(windows)]
+                                        {
+                                            last_paint = Some(std::time::Instant::now());
+                                        }
+                                    }
 
                                     // chroma
                                     if tmp_chroma.is_some() && last_chroma != tmp_chroma {
