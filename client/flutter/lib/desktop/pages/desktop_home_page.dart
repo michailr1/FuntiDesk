@@ -573,8 +573,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             await mainSetBoolOption(kOptionAllowDrmCapture, true);
             setState(() {});
           },
-              marginTop: LinuxCards.isEmpty ? 20.0 : 5.0,
-              help: 'Help',
+              marginTop: LinuxCards.isEmpty ? 20.0 : 5.0));
+        }
       } else if (bind.mainCurrentIsWayland()) {
         LinuxCards.add(buildInstallCard(
             "Warning", "wayland_experiment_tip", "", () async {},
