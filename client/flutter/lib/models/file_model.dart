@@ -12,6 +12,7 @@ import 'package:path/path.dart' as path;
 import 'package:flutter_hbb/web/dummy.dart'
     if (dart.library.html) 'package:flutter_hbb/web/web_unique.dart';
 
+import '../funti/zip_reader.dart';
 import '../consts.dart';
 import '../utils/android_documents.dart';
 import 'model.dart';
@@ -78,6 +79,10 @@ class FileModel {
   // FUNTIDESK (ADR-017): previews of the other computer's pictures.
   late final funtiThumbs = FuntiThumbnails(() => getSessionID());
 
+  late final zipReader = FuntiZipReader((id, path, offset) =>
+      bind.sessionFuntiListZip(
+          sessionId: sessionId, id: id, path: path, offset: offset));
+
   FileModel(this.parent) {
     getSessionID = () => parent.target!.sessionId;
     getDialogManager = () => parent.target?.dialogManager;
@@ -111,6 +116,7 @@ class FileModel {
   Future<void> close() async {
     funtiThumbs.resetSession();
     await evtLoop.close();
+    zipReader.reset();
     parent.target?.dialogManager.dismissAll();
     await localController.close();
     await remoteController.close();

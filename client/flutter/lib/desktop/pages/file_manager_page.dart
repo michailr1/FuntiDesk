@@ -9,6 +9,7 @@ import 'package:flutter_hbb/desktop/widgets/dragable_divider.dart';
 import 'package:percent_indicator/percent_indicator.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/gestures.dart';
+import '../../common/widgets/funti_zip.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_breadcrumb/flutter_breadcrumb.dart';
@@ -1039,6 +1040,10 @@ class _FileManagerViewState extends State<FileManagerView> {
     }
     final items = _funtiSelection;
     final menu = <mod_menu.PopupMenuEntry<void>>[
+      if (!isLocal && items.length == 1 && entry.isFile &&
+          _ffi.fileModel.zipReader.available(entry.name))
+        _funtiMenuItem('funti-zip-list', () => showZipList(
+            _ffi.dialogManager, _ffi.fileModel.zipReader, entry)),
       if (!entry.isFile)
         _funtiMenuItem('funti-ft-open', () {
           selectedItems.clear();

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../../common/widgets/funti_zip.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_breadcrumb/flutter_breadcrumb.dart';
 import 'package:flutter_hbb/models/file_model.dart';
@@ -779,6 +780,7 @@ class _FileManagerViewState extends State<FileManagerView> {
               selected = _selectedItems.items.contains(entries[index]);
             }
 
+            final zipEntry = entries[index];
             final sizeStr = entries[index].isFile
                 ? readableFileSize(entries[index].size.toDouble())
                 : "";
@@ -840,6 +842,13 @@ class _FileManagerViewState extends State<FileManagerView> {
                                   child: Text(translate("Delete")),
                                   value: "delete",
                                 ),
+                                if (!isLocal && zipEntry.isFile &&
+                                    gFFI.fileModel.zipReader
+                                        .available(zipEntry.name))
+                                  PopupMenuItem(
+                                    child: Text(translate('funti-zip-list')),
+                                    value: 'list-zip',
+                                  ),
                                 PopupMenuItem(
                                   child: Text(translate("Multi Select")),
                                   value: "multi_select",
@@ -869,6 +878,11 @@ class _FileManagerViewState extends State<FileManagerView> {
                                 final items = SelectedItems(isLocal: isLocal);
                                 items.add(entries[index]);
                                 controller.removeAction(items);
+                              } else if (v == 'list-zip' && mounted &&
+                                  !isLocal && controller.directory.value.entries
+                                      .contains(zipEntry)) {
+                                showZipList(gFFI.dialogManager,
+                                    gFFI.fileModel.zipReader, zipEntry);
                               } else if (v == "multi_select") {
                                 _selectedItems.clear();
                                 widget.selectMode.toggle(isLocal);
