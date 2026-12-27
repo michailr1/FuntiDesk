@@ -1,3 +1,4 @@
+import { InputQueue } from './input-queue.js';
 import { VideoStats } from './video-stats.js';
 import {t, language} from './i18n.js';
 import { Socket } from './socket.js';
@@ -8,6 +9,10 @@ const ORIGIN = 'wss://desk.funti.cc';
 export class Session {
   constructor(canvas, onState) {
     this.stats = new VideoStats();
+    this.inputs = new InputQueue(value => {
+      if (!this.canInput()) return;
+      try { this.socket.send(value); } catch { this.fail('connection_closed'); }
+    });
     this.canvas = canvas; this.onState = onState; this.closed = false;
     this.sockets = []; this.keys = null; this.decoder = null; this.connected = false; this.firstFrame = false;
     this.keyboard = null; this.filesAllowed = null; this.screen = { x: 0, y: 0 }; this.pendingFrames = 0;
@@ -75,7 +80,10 @@ export class Session {
       }
       if (message.misc?.permission_info && (message.misc.permission_info.permission || 0) === 0) {
         this.keyboard = message.misc.permission_info.enabled === true;
-        if (!this.keyboard) this.onState(t('Компьютер разрешил только просмотр.'), true);
+        if (!this.keyboard) {
+          this.inputs.reset();
+          this.onState(t('Компьютер разрешил только просмотр.'), true);
+        }
       }
       if (message.misc?.permission_info?.permission === 4) { this.filesAllowed = message.misc.permission_info.enabled === true; this.onFilePermission?.(); }
       if (message.misc?.close_reason) throw new Error('remote_closed');
@@ -84,6 +92,7 @@ export class Session {
     }
   }
   switchScreen(screen) {
+    this.inputs.reset();
     this.screen = screen;
     this.decoder.reset();
     this.decoder.configure(VP9);
@@ -131,10 +140,11 @@ export class Session {
       }
     } catch { this.fail('video_error'); } finally { frame.close(); }
   }
+  canInput() {
+    return !this.closed && this.connected && this.firstFrame && this.keyboard;
+  }
   input(value) {
-    if (!this.closed && this.connected && this.firstFrame && this.keyboard) {
-      try { this.socket.send(value); } catch { this.fail('connection_closed'); }
-    }
+    if (this.canInput()) this.inputs.push(value);
   }
   configure(misc) {
     if (!this.closed && this.connected && this.firstFrame) {
@@ -144,6 +154,7 @@ export class Session {
   fail(code) { this.failure = code; this.close(); this.onState(errorText(code)); }
   close() {
     if (this.closed) return;
+    this.inputs.reset();
     this.onStatsStop?.();
     this.closed = true; this.connected = false; this.filesAllowed = false; this.onFilePermission?.(); this.keyboard = false;
     for (const socket of this.sockets) socket.close();

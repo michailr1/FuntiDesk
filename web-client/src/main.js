@@ -66,6 +66,7 @@ window.addEventListener('pageshow', (event) => {
 const buttons = new Set(); const keys = new Map();
 const modifier = (e) => [e.altKey && controls.Alt, e.ctrlKey && controls.Control, e.shiftKey && controls.Shift, e.metaKey && controls.Meta].filter(Boolean);
 function release() {
+  active?.inputs.flush();
   for (const [code, key] of keys) active?.input({ key_event: { ...key, down: false } });
   keys.clear();
   for (const button of buttons) active?.input({ mouse_event: { mask: 2 | (button << 3) } });
