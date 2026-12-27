@@ -96,8 +96,13 @@ jobs:
 
       - name: Install dependencies
         run: |
-          brew install llvm yasm
+          xcrun clang --version
+          lib="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+          test -f "$lib/libclang.dylib"
+          echo "LIBCLANG_PATH=$lib" >> "$GITHUB_ENV"
+          command -v yasm || HOMEBREW_NO_AUTO_UPDATE=1 brew install yasm
           curl --retry 3 -fsSL https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip -o "$RUNNER_TEMP/nasm.zip"
+          echo "0d29bcd8a5fc617333f4549c7c1f93d1866a4a0915c40359e0a8585bb1a5aa75  $RUNNER_TEMP/nasm.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/nasm.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nasm-2.16.03" >> "$GITHUB_PATH"
 
@@ -119,7 +124,7 @@ jobs:
           doNotCache: false
 
       - name: Restore vcpkg binary cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ github.workspace }}/vcpkg-bincache
           key: vcpkg-bin-x64-osx-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('client/vcpkg.json') }}
@@ -134,6 +139,10 @@ jobs:
             exit 1
           fi
 
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ github.workspace }}/vcpkg-bincache
+          key: vcpkg-bin-x64-osx-${{ env.VCPKG_COMMIT_ID }}-${{ hashFiles('client/vcpkg.json') }}
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: bridge-artifact
