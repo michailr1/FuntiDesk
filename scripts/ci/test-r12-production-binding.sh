@@ -22,6 +22,8 @@ grep -Fxq "ExecStartPre=/usr/bin/grep -Fqx $PINNED_KEY /opt/funtidesk/data/id_ed
 }
 grep -Fxq 'ExecStartPre=/usr/bin/test -s /opt/funtidesk/data/id_ed25519' "$RU_HBBS"
 grep -Fxq 'ExecStart=/opt/funtidesk/bin/hbbs -r ru.funti.cc:21117 -k _' "$RU_HBBS"
+# ADR-028: the account service checks hbbs answers with the key the client pins.
+grep -Fq 'pub const SERVER_PUBLIC_KEY: &str = "2R3kWM1HR3BMoz3EB6KDmv5SjOKrDEVdrZXRcFWaDg4=";' account/src/config.rs
 grep -Fq 'format!("{FUNTIDESK_RENDEZVOUS_SERVER}:{RENDEZVOUS_PORT}")' "$CFG"
 python3 - "$CFG" <<'PY2'
 import re, sys

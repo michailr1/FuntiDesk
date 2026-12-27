@@ -5,6 +5,9 @@ use std::{
 };
 
 pub const ORIGIN: &str = "https://desk.funti.cc";
+/// FUNTIDESK (ADR-028): the FuntiDesk server key, the same as in the client;
+/// a TCP registry answer must be signed with it.
+pub const SERVER_PUBLIC_KEY: &str = "2R3kWM1HR3BMoz3EB6KDmv5SjOKrDEVdrZXRcFWaDg4=";
 pub const API: &str = "/api/account/v1";
 pub const SESSION_COOKIE: &str = "__Host-funti-account";
 pub const LOGIN_COOKIE: &str = "__Host-funti-login";
@@ -16,6 +19,8 @@ pub struct Config {
     pub database: PathBuf,
     pub key: [u8; 32],
     pub registry_socket: PathBuf,
+    /// `host:port` of hbbs on another host (ADR-028); the Unix socket otherwise.
+    pub registry_tcp: Option<String>,
     pub smtp_host: String,
     pub smtp_port: u16,
     pub trusted_proxies: Vec<IpAddr>,
@@ -41,6 +46,9 @@ impl Config {
             registry_socket: std::env::var("FUNTI_ACCOUNT_REGISTRY_SOCKET")
                 .unwrap_or_else(|_| "/run/funtidesk-identity/hbbs.sock".to_owned())
                 .into(),
+            registry_tcp: std::env::var("FUNTI_ACCOUNT_REGISTRY_TCP")
+                .ok()
+                .filter(|addr| !addr.trim().is_empty()),
             smtp_host: std::env::var("FUNTI_ACCOUNT_SMTP_HOST")
                 .unwrap_or_else(|_| "funtidesk-mail".to_owned()),
             smtp_port: std::env::var("FUNTI_ACCOUNT_SMTP_PORT")
