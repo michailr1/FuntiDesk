@@ -2001,6 +2001,11 @@ impl<T: InvokeUiSession> Remote<T> {
                 }
                 Some(message::Union::FileResponse(fr)) => {
                     match fr.union {
+                        Some(file_response::Union::FuntiZipPage(p)) => {
+                            if p.page.len() <= 128 * 1024 {
+                                self.handler.funti_zip_page(p);
+                            }
+                        }
                         Some(file_response::Union::FuntiThumbnail(t)) => {
                             self.handler.funti_thumbnail(t);
                         }

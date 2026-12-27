@@ -771,6 +771,12 @@ pub fn session_input_os_password(session_id: SessionID, value: String) {
 }
 
 // File Action
+pub fn session_funti_list_zip(session_id: SessionID, id: i32, path: String, offset: i32) {
+    if let Some(session) = sessions::get_session_by_session_id(&session_id) {
+        session.funti_list_zip(id, path, offset);
+    }
+}
+
 // FUNTIDESK (ADR-017): ask for the preview of a remote picture; the answer
 // comes as the "funti_thumbnail" event.
 pub fn session_funti_read_thumbnail(session_id: SessionID, id: i32, path: String, max_side: i32) {

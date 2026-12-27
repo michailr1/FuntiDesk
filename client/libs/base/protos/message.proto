@@ -448,6 +448,18 @@ message FuntiThumbnail {
   string error = 4;
 }
 
+// ADR-030: a read-only page. No extraction or file data.
+message FuntiListZip {
+  int32 id = 1;
+  string path = 2;
+  int32 offset = 3;
+}
+
+message FuntiZipPage {
+  int32 id = 1;
+  string page = 2; // JSON [total, [[name, size], ...]], empty on error
+}
+
 message FileAction {
   oneof union {
     ReadDir read_dir = 1;
@@ -462,6 +474,7 @@ message FileAction {
     FileRename rename = 10;
     ReadEmptyDirs read_empty_dirs = 11;
     FuntiReadThumbnail funti_read_thumbnail = 1001;
+    FuntiListZip funti_list_zip = 1002;
   }
 }
 
@@ -476,6 +489,7 @@ message FileResponse {
     FileTransferDigest digest = 5;
     ReadEmptyDirsResponse empty_dirs = 6;
     FuntiThumbnail funti_thumbnail = 1001;
+    FuntiZipPage funti_zip_page = 1002;
   }
 }
 

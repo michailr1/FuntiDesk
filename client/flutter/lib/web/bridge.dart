@@ -647,6 +647,11 @@ class RustdeskImpl {
         ]));
   }
 
+  // ADR-030: native clients only.
+  Future<void> sessionFuntiListZip(
+      {required UuidValue sessionId, required int id, required String path,
+      required int offset, dynamic hint}) async {}
+
   Future<void> sessionReadDirToRemoveRecursive(
       {required UuidValue sessionId,
       required int actId,

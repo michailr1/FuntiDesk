@@ -819,6 +819,10 @@ impl InvokeUiSession for FlutterHandler {
         self.push_event("funti_wake", &[("result", json)], &[]);
     }
 
+    fn funti_zip_page(&self, page: FuntiZipPage) {
+        self.push_event("funti_zip_page", &[("id", page.id.to_string()), ("page", page.page)], &[]);
+    }
+
     // FUNTIDESK (ADR-017): a picture preview from the other computer.
     fn funti_thumbnail(&self, t: FuntiThumbnail) {
         self.push_event(

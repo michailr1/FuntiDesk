@@ -2183,6 +2183,12 @@ impl Connection<'_> {
         if camera::is_camera_supported() {
             platform_additions.insert("support_view_camera".into(), json!(true));
         }
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        if self.file_transfer.is_some() && self.file && !self.funti_service
+            && crate::get_builtin_option(keys::OPTION_ONE_WAY_FILE_TRANSFER) != "Y"
+        {
+            platform_additions.insert("funti_zip_list".into(), json!(true));
+        }
         #[cfg(windows)]
         crate::funti_update::add_peer_info(&mut platform_additions);
         // FUNTIDESK (ADR-024): tells the asking side that this is a service
@@ -4119,6 +4125,19 @@ impl Connection<'_> {
                             }
                         }
                         match fa.union {
+                            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                            Some(file_action::Union::FuntiListZip(q)) => {
+                                if self.authorized && self.file && !self.funti_service
+                                    && self.file_transfer.is_some()
+                                    && Self::permission(keys::OPTION_ENABLE_FILE_TRANSFER, &self.control_permissions)
+                                    && crate::get_builtin_option(keys::OPTION_ONE_WAY_FILE_TRANSFER) != "Y"
+                                    && (0..10_000).contains(&q.offset) && q.path.len() <= 32768
+                                {
+                                    self.send_fs(ipc::FS::FuntiListZip {
+                                        id: q.id, path: q.path, offset: q.offset,
+                                    });
+                                }
+                            }
                             // FUNTIDESK (ADR-017): made by the user's process,
                             // as folder reads are.
                             Some(file_action::Union::FuntiReadThumbnail(t)) => {

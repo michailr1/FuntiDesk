@@ -261,6 +261,8 @@ pub enum FS {
         include_hidden: bool,
         conn_id: i32,
     },
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    FuntiListZip { id: i32, path: String, offset: i32 },
     // FUNTIDESK (ADR-017).
     FuntiReadThumbnail {
         id: i32,

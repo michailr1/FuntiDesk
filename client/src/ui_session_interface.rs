@@ -1835,6 +1835,7 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn update_record_status(&self, start: bool);
     fn update_empty_dirs(&self, _res: ReadEmptyDirsResponse) {}
     // FUNTIDESK (ADR-017).
+    fn funti_zip_page(&self, _page: FuntiZipPage) {}
     fn funti_thumbnail(&self, _thumbnail: FuntiThumbnail) {}
     /// FUNTIDESK (ADR-021): the devices the other computer can wake.
     fn funti_wake_result(&self, _json: String) {}
