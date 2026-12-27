@@ -10,7 +10,6 @@
 
 | Где | Что | Проверка |
 |---|---|---|
-| `server/connection.rs`, `connection/funti_video.rs` | FuntiDesk Web с 1.5.5 подтверждает каждый пакет VP9. Хост держит в пути 1–3 пакета по RTT и FPS с возвратом к одному при перегрузке. | `test-funti-rust.sh`, `web-client/test/browser.mjs` |
 | `client/libs/hbb_common/src/config.rs` | сервер `desk.funti.cc` и его ключ зашиты, без запасных публичных серверов; имя `FuntiDesk`; профиль RustDesk никогда не читается, на macOS переносится только прежний каталог самого FuntiDesk | `test-r12-production-binding.sh`, `test-funtidesk-product-identity.sh` |
 | `client/src/client.rs` (`secure_connection`), `client/src/server.rs` (`identity_handshake`) | рукопожатие только шифрованное, только со встроенным ключом сервера; любой сбой — отказ; WebRTC — отказ | `test-r10-fail-closed.sh` |
 | `client/src/client.rs` (relay) | relay всегда `secure = true`; при сбое прямого рукопожатия — одна попытка через relay | `test-r10-fail-closed.sh` |
@@ -38,6 +37,7 @@
 
 | Функция | Наш модуль | Вызовы в коде upstream |
 |---|---|---|
+| Окно VP9 для FuntiDesk Web 1.5.5 | `server/connection/funti_video.rs` | `server/connection.rs` — 1–3 пакета по RTT и FPS, возврат к одному при перегрузке. Тесты в `test-funti-rust.sh`. |
 | Звонки, «Камера недоступна» | `funti_ring.rs` | `server/connection.rs` (звонок только звонит, в т. ч. по свежему сеансу), `server/video_service.rs`, `server/service.rs`, `client/io_loop.rs`, `ipc.rs`, `toolbar.dart` («Позвонить» в меню сеанса) |
 | Семья, «Попросить помощи», добавление по коду, права членов семьи | `funti_family.rs`, `funti_family.dart` | `server/connection.rs` (`funti_family_login`), `ipc.rs` (в т. ч. `keep_family` — список семьи не затирается кэшем настроек интерфейса), `flutter_ffi.rs`, `client.rs` (`handle_hash`); права — `server/connection.rs` (`funti_family_login`), `ipc.rs` (`FuntiFamilyRights`); право «Менять настройки FuntiDesk» — `server/connection.rs` (`funti_family_remote_modify_state`), `ipc.rs` (`ControlPermissionsRemoteModify`) |
 | Обновление кнопкой, оповещение о новой версии | `funti_update.rs`, `funti_update_notice.dart` | `core_main.rs` (`--funti-finish-update`, очистка), `flutter_ffi.rs`, «О программе», `funti_home_view.dart` (окошко на главном экране), `libs/portable/src/main.rs` (`FUNTIDESK_PORTABLE_EXE`, `--funti-wait-pid`); служба — `ipc.rs` (`FuntiUpdateService`), `core_main.rs` (`--server`: `cleanup_service`) |
