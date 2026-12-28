@@ -33,5 +33,9 @@ cat > "$work/src/lib.rs" <<RS
 #[path = "$root/client/src/funti_admin/storage_rules.rs"] pub mod storage_rules;
 #[path = "$root/client/src/funti_relays.rs"] pub mod relays;
 #[path = "$root/client/src/funti_direct/rules.rs"] pub mod direct_rules;
+#[cfg(test)]
+#[path = "$root/client/src/server/connection/funti_video.rs"] pub mod funti_video;
+#[cfg(test)]
+#[path = "$root/client/src/server/video_service/funti_gpu.rs"] pub mod funti_gpu;
 RS
 cargo test --manifest-path "$work/Cargo.toml"

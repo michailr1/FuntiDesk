@@ -91,7 +91,7 @@ jobs:
 
   ios-arm64:
     needs: bridge
-    runs-on: macos-15
+    runs-on: macos-15-intel
     permissions:
       contents: write
     timeout-minutes: 180
@@ -195,7 +195,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="funtidesk-ios-${GITHUB_SHA::12}"
-          notes="Тестовая сборка iOS-клиента FuntiDesk (arm64), коммит ${GITHUB_SHA}. Без подписи: подпишите своим сертификатом и установите вручную. Не для распространения."
+          notes="Тестовая сборка iOS-клиента FuntiDesk (arm64), коммит ${GITHUB_SHA}. Без подписи: подпишите своим сертификатом и установите вручную. Исходный код https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA · GNU AGPL-3.0 · https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/client/LICENCE · На основе RustDesk © Purslane Tech Pte. Ltd."
           gh release create "$tag" dist/FuntiDesk-ios-arm64-unsigned.ipa dist/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "iOS arm64 — FuntiDesk (тестовая сборка ${GITHUB_SHA::12}, без подписи)" \
             --notes "$notes" --prerelease --latest=false

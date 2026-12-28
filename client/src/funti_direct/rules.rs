@@ -33,6 +33,21 @@ pub fn source_allowed(ip: IpAddr, public: bool) -> bool {
     }
 }
 
+/// FUNTIDESK: only retry a previously verified numeric LAN or Tailscale
+/// address. Explicit ID@address still supports DNS and public addresses.
+pub fn saved_endpoint(address: &str, default_port: u16) -> Option<std::net::SocketAddr> {
+    use std::net::SocketAddr;
+    let endpoint = address.parse::<SocketAddr>().ok().or_else(|| {
+        address.parse::<IpAddr>().ok().map(|ip| SocketAddr::new(ip, default_port))
+    })?;
+    let ip = match endpoint.ip() {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(endpoint.ip()),
+        v4 => v4,
+    };
+    (endpoint.port() != 0 && !ip.is_loopback() && source_allowed(ip, false))
+        .then_some(endpoint)
+}
+
 /// The saved keys: peer ID -> the rendezvous server's signed record of that
 /// peer's key (base64). Kept as JSON; anything unreadable counts as empty.
 pub fn parse_keys(text: &str) -> BTreeMap<String, String> {
@@ -87,6 +102,22 @@ mod tests {
         ] {
             assert!(!source_allowed(ip(refused), false), "{refused}");
             assert!(source_allowed(ip(refused), true), "{refused}");
+        }
+    }
+
+    #[test]
+    fn cached_routes_are_local_numeric_and_preserve_explicit_ports() {
+        for (addr, expected) in [
+            ("192.168.1.4", "192.168.1.4:21118"),
+            ("100.65.1.1:23456", "100.65.1.1:23456"),
+            ("fd7a::10", "[fd7a::10]:21118"),
+            ("[fd7a::10]:22111", "[fd7a::10]:22111"),
+        ] {
+            assert_eq!(saved_endpoint(addr, 21118).unwrap().to_string(), expected);
+        }
+        for addr in ["", "pc.local", "example.org:21118", "127.0.0.1", "::1",
+                     "::ffff:127.0.0.1", "10.1.2.3:0", "100.128.0.1", "8.8.8.8:21118"] {
+            assert!(saved_endpoint(addr, 21118).is_none(), "{addr}");
         }
     }
 

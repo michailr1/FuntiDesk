@@ -64,6 +64,9 @@ use std::{
 
 pub const OPTION_REFRESH: &'static str = "refresh";
 
+// FUNTIDESK: per-display hardware encoder timing, independent of relay RTT.
+#[cfg(all(windows, feature = "vram", feature = "hwcodec"))]
+mod funti_gpu;
 mod static_refresh;
 
 #[cfg(windows)]
@@ -282,6 +285,8 @@ pub struct VideoService {
     source: VideoSource,
     #[cfg(windows)]
     dxgi_recovery_state: Arc<Mutex<DxgiRecoveryState>>,
+    #[cfg(all(windows, feature = "vram", feature = "hwcodec"))]
+    gpu_choice: Arc<Mutex<funti_gpu::Choice>>,
 }
 
 impl Deref for VideoService {
@@ -317,6 +322,8 @@ pub fn new(source: VideoSource, idx: usize) -> GenericService {
         source,
         #[cfg(windows)]
         dxgi_recovery_state: Arc::new(Mutex::new(DxgiRecoveryState::new())),
+        #[cfg(all(windows, feature = "vram", feature = "hwcodec"))]
+        gpu_choice: Default::default(),
     };
     GenericService::run(&vs, run);
     vs.sp
@@ -670,6 +677,8 @@ fn run(vs: VideoService) -> ResultType<()> {
         last_portable_service_running,
         vs.source,
         display_idx,
+        #[cfg(all(windows, feature = "vram", feature = "hwcodec"))]
+        &vs.gpu_choice,
     ) {
         Ok(result) => result,
         Err(err) => {
@@ -690,6 +699,8 @@ fn run(vs: VideoService) -> ResultType<()> {
                 last_portable_service_running,
                 vs.source,
                 display_idx,
+                #[cfg(all(windows, feature = "vram", feature = "hwcodec"))]
+                &vs.gpu_choice,
             )?
         }
     };
@@ -735,6 +746,14 @@ fn run(vs: VideoService) -> ResultType<()> {
     let mut first_frame = true;
     // Set once the encoder emits its first packet; until then it may legitimately return nothing.
     let mut encoder_warmed_up = false;
+    #[cfg(all(windows, feature = "vram", feature = "hwcodec"))]
+    let mut gpu_probe = if !client_record && !record_incoming && vs.source.is_monitor()
+        && encoder.is_hardware() && vs.gpu_choice.lock().unwrap().measuring()
+    {
+        Some(funti_gpu::Probe::default())
+    } else {
+        None
+    };
     let capture_width = c.width;
     let capture_height = c.height;
     let mut static_refresh = static_refresh::StaticRefresh::new(
@@ -816,6 +835,8 @@ fn run(vs: VideoService) -> ResultType<()> {
         }
 
         frame_controller.reset();
+        #[cfg(all(windows, feature = "vram", feature = "hwcodec"))]
+        let mut switch_gpu = false;
 
         let time = now - start;
         let ms = (time.as_secs() * 1000 + time.subsec_millis() as u64) as i64;
@@ -877,6 +898,8 @@ fn run(vs: VideoService) -> ResultType<()> {
                         }
                     }
 
+                    #[cfg(all(windows, feature = "vram", feature = "hwcodec"))]
+                    let gpu_start = Instant::now();
                     let frame = frame.to(encoder.yuvfmt(), &mut yuv, &mut mid_data)?;
                     static_refresh.on_frame(&frame);
                     let result = handle_one_frame(
@@ -892,6 +915,23 @@ fn run(vs: VideoService) -> ResultType<()> {
                         capture_width,
                         capture_height,
                     )?;
+                    #[cfg(all(windows, feature = "vram", feature = "hwcodec"))]
+                    if !result.send_conn_ids.is_empty() {
+                        if let Some(probe) = gpu_probe.as_mut() {
+                            if let Some(sample) = probe.record(gpu_start.elapsed(), spf) {
+                                let mut choice = vs.gpu_choice.lock().unwrap();
+                                let p95 = sample.p95;
+                                switch_gpu = choice.compare(sample);
+                                if switch_gpu || !choice.measuring() {
+                                    log::info!(
+                                        "FuntiDesk GPU: texture={}, p95={p95:?}, switch={switch_gpu}",
+                                        encoder.input_texture()
+                                    );
+                                    gpu_probe = None;
+                                }
+                            }
+                        }
+                    }
                     static_refresh.on_frame_encoded(&result);
                     frame_controller.set_send(now, result.send_conn_ids);
                     send_counter += 1;
@@ -1034,6 +1074,10 @@ fn run(vs: VideoService) -> ResultType<()> {
             }
         }
         DISPLAY_CONN_IDS.lock().unwrap().remove(&display_idx);
+        #[cfg(all(windows, feature = "vram", feature = "hwcodec"))]
+        if switch_gpu {
+            bail!("SWITCH");
+        }
 
         let elapsed = now.elapsed();
         // may need to enable frame(timeout)
@@ -1087,6 +1131,8 @@ fn setup_encoder(
     last_portable_service_running: bool,
     source: VideoSource,
     display_idx: usize,
+    #[cfg(all(windows, feature = "vram", feature = "hwcodec"))]
+    gpu_choice: &Mutex<funti_gpu::Choice>,
 ) -> ResultType<(
     Encoder,
     EncoderCfg,
@@ -1102,12 +1148,52 @@ fn setup_encoder(
         last_portable_service_running,
         source,
     );
+    // FUNTIDESK: keep the negotiated codec and the user's hardware settings.
+    #[cfg(all(windows, feature = "vram", feature = "hwcodec"))]
+    let encoder_cfg = choose_gpu_path(encoder_cfg, gpu_choice, client_record || record_incoming);
     Encoder::set_fallback(&encoder_cfg);
     let codec_format = Encoder::negotiated_codec();
     let recorder = get_recorder(record_incoming, display_idx, source == VideoSource::Camera);
     let use_i444 = Encoder::use_i444(&encoder_cfg);
     let encoder = Encoder::new(encoder_cfg.clone(), use_i444)?;
     Ok((encoder, encoder_cfg, codec_format, use_i444, recorder))
+}
+
+#[cfg(all(windows, feature = "vram", feature = "hwcodec"))]
+fn choose_gpu_path(
+    cfg: EncoderCfg,
+    choice: &Mutex<funti_gpu::Choice>,
+    recording: bool,
+) -> EncoderCfg {
+    let EncoderCfg::VRAM(texture) = &cfg else {
+        *choice.lock().unwrap() = Default::default();
+        return cfg;
+    };
+    if recording {
+        return cfg;
+    }
+    let codec = Encoder::negotiated_codec();
+    let Some(hw) = HwRamEncoder::try_get(codec) else {
+        *choice.lock().unwrap() = Default::default();
+        return cfg;
+    };
+    let use_ram = choice.lock().unwrap().select(funti_gpu::Profile {
+        adapter: texture.device.luid,
+        size: (texture.width, texture.height),
+        hevc: codec == CodecFormat::H265,
+        ram_encoder: hw.name.clone(),
+    });
+    if !use_ram {
+        return cfg;
+    }
+    EncoderCfg::HWRAM(HwRamEncoderConfig {
+        name: hw.name,
+        mc_name: hw.mc_name,
+        width: texture.width,
+        height: texture.height,
+        quality: texture.quality,
+        keyframe_interval: texture.keyframe_interval,
+    })
 }
 
 fn get_encoder_config(

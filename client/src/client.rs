@@ -531,6 +531,35 @@ impl Client {
             );
             return Ok(((conn, true, pk, None, "TCP"), (0, "".to_owned()), false));
         }
+        // FUNTIDESK (ADR-029): try the last verified LAN/VPN address once.
+        // Bound both TCP and identity verification; an obsolete address must
+        // not block the normal signed rendezvous path.
+        #[cfg(windows)]
+        if server_override.is_none()
+            && other_server.is_empty()
+            && conn_type == ConnType::DEFAULT_CONN
+            && !interface.is_force_relay()
+            && crate::get_tcp_punch_enabled()
+        {
+            let saved = interface.get_lch().read().unwrap()
+                .get_option(crate::funti_direct::OPTION_ADDRESS);
+            if let Some(addr) = crate::funti_direct::rules::saved_endpoint(
+                &saved, (RELAY_PORT + 1) as u16,
+            ) {
+                if let Some(record) = crate::funti_direct::recall(peer) {
+                    const BUDGET_MS: u64 = 350;
+                    let attempt = async {
+                        let mut stream = connect_tcp_local(addr.to_string(), None, BUDGET_MS).await?;
+                        let pk = Self::secure_connection(peer, record, key, &mut stream).await?;
+                        Ok::<_, hbb_common::anyhow::Error>((stream, pk))
+                    };
+                    if let Ok(Ok((stream, pk))) = timeout(BUDGET_MS, attempt).await {
+                        log::info!("FuntiDesk: verified saved direct route");
+                        return Ok(((stream, true, pk, None, "TCP"), (0, String::new()), false));
+                    }
+                }
+            }
+        }
         let (rendezvous_server, servers, contained) = if let Some(forced) = server_override {
             forced
         } else if other_server.is_empty() {
@@ -4127,10 +4156,15 @@ pub fn start_video_thread<F, T>(
         let mut count = 0;
         let mut duration = std::time::Duration::ZERO;
         let mut skip_beginning = 0;
+        // FUNTIDESK: each display has a separate decoder and presentation clock.
+        #[cfg(windows)]
+        let mut last_paint: Option<std::time::Instant> = None;
         loop {
             if let Ok(data) = video_receiver.recv() {
                 match data {
                     MediaData::VideoFrame(_) | MediaData::VideoQueue => {
+                        #[cfg(windows)]
+                        let queued_delta = matches!(&data, MediaData::VideoQueue);
                         let vf = match data {
                             MediaData::VideoFrame(vf) => {
                                 *discard_queue.write().unwrap() = false;
@@ -4170,12 +4204,26 @@ pub fn start_video_thread<F, T>(
                             let format_changed = handler.decoder.format() != format;
                             match handler.handle_frame(vf, &mut pixelbuffer, &mut tmp_chroma) {
                                 Ok(true) => {
-                                    video_callback(
-                                        display,
-                                        &mut handler.rgb,
-                                        handler.texture.texture,
-                                        pixelbuffer,
-                                    );
+                                    // FUNTIDESK: consume every reference and recording frame.
+                                    // Avoid redundant uploads only when more deltas are pending.
+                                    #[cfg(windows)]
+                                    let paint = !queued_delta || is_view_camera || format_changed
+                                        || video_queue.read().unwrap().is_empty()
+                                        || last_paint.map_or(true, |t| t.elapsed() >= Duration::from_millis(8));
+                                    #[cfg(not(windows))]
+                                    let paint = true;
+                                    if paint {
+                                        video_callback(
+                                            display,
+                                            &mut handler.rgb,
+                                            handler.texture.texture,
+                                            pixelbuffer,
+                                        );
+                                        #[cfg(windows)]
+                                        {
+                                            last_paint = Some(std::time::Instant::now());
+                                        }
+                                    }
 
                                     // chroma
                                     if tmp_chroma.is_some() && last_chroma != tmp_chroma {

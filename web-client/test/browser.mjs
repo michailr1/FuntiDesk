@@ -17,13 +17,14 @@ const fixtureBundle=await build({entryPoints:[path.join(root,'web-client/src/mai
 }]});
 const bundle=Buffer.from(fixtureBundle.outputFiles[0].contents);
 const policy=(await readFile(path.join(root,'infra/funtidesk-account/Caddyfile.web-client.fragment'),'utf8')).match(/Content-Security-Policy "([^"]+)"/)[1];
+const benchmark = process.env.FUNTI_VIDEO_BENCH === '1';
 const frame=await readFile(new URL('./fixtures/red-vp9.frame',import.meta.url));
 const id='123456789';const password='482951';
 const signedPeer=sodium.crypto_sign(encode(hbb.IdPk,{id,pk:signer.publicKey}),server.privateKey);
 const signedId=sodium.crypto_sign(encode(hbb.IdPk,{id,pk:box.publicKey,kx_version:1}),signer.privateKey);
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
 try {
-  for(const scenario of ['valid','phone','phone-reload','wrong-password','wrong-key']) {
+  for(const scenario of benchmark ? ['valid'] : ['valid','phone','phone-reload','wrong-password','wrong-key']) {
     const reloadScenario=scenario==='phone-reload',phone=scenario==='phone'||reloadScenario;
     const context=await browser.newContext(phone?{viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU'}:{locale:'ru-RU'});const page=await context.newPage();const errors=[];const input=[];const publicKeys=[];
     const systemDialogs=[];let allowAction=false;page.on('dialog',dialog=>{systemDialogs.push(dialog.type());return allowAction?dialog.accept():dialog.dismiss();});
@@ -49,6 +50,7 @@ try {
       const signed=hostPeer.slice();if(scenario==='wrong-key')signed[0]^=1;
       ws.send(Buffer.from(encode(rendezvous,{relay_response:{uuid:'fixture',pk:signed,relay_server:'attacker.invalid:1234',version:'1.5.0'}})));
     }));
+    let onAck;
     let relay;let send;let sendCount=0;let receiveCount=0;let keys;let connectionCount=0;const logins=[];let hostPassword=password;let hostSalt='salt';let hostPeer=signedPeer;let hostIdentity=signedId;let viewOnly=false;let sendVideo=true;let holdChallenge=false;let acknowledgedConnection=0;
     await page.routeWebSocket('wss://desk.funti.cc/ws/relay',ws=>{
       relay=ws;let state=0;sendCount=0;receiveCount=0;const challenge='challenge-'+(++connectionCount);
@@ -64,13 +66,18 @@ try {
         const value=decode(wire,decrypt(bytes,++receiveCount,keys[0]));
         if(value.login_request){
           assert.equal(value.login_request.username,id);assert.equal(value.login_request.option.disable_clipboard,2);
+          assert.equal(value.login_request.version, '1.5.5');
+          assert.equal(value.login_request.video_ack_required, true);
           logins.push(value.login_request);const correct=await passwordProof(hostPassword,hostSalt,challenge);
           if(!sodium.memcmp(correct,value.login_request.password)){send({login_response:{error:'Wrong Password'}});return;}
           send({login_response:{peer_info:{hostname:'Fixture',platform:'Windows',current_display:0,displays:[{width:32,height:32,x:0,y:0}]}}});
           if(viewOnly)send({misc:{permission_info:{permission:0,enabled:false}}});
           if(sendVideo)send({video_frame:{vp9s:{frames:[{key:true,pts:0,data:frame}]}}});
         }
-        if(value.misc?.video_received)acknowledgedConnection=connectionCount;
+        if (value.misc?.video_received) {
+          acknowledgedConnection = connectionCount;
+          onAck?.();
+        }
         if(value.mouse_event||value.key_event||value.misc?.switch_display||value.misc?.option)input.push(value);
       });
     });
@@ -85,6 +92,16 @@ try {
     if(scenario==='valid'||phone) {
       await page.waitForFunction(()=>document.querySelector('#screen').width===32);
       assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelector('#screen').getContext('2d').getImageData(16,16,1,1).data).map((v,i)=>i===0?v>200:i===3?v===255:v<50)),[true,true,true,true]);
+      if (benchmark) {
+        const { runVideoBench } = await import('./video-bench.mjs');
+        await runVideoBench({
+          send, frame, login: logins[0], connected: () => acknowledgedConnection === connectionCount,
+          listen: handler => { onAck = handler; },
+        });
+        assert.deepEqual(errors, []);
+        break;
+      }
+      send({test_delay:{last_delay:87}});
       if(scenario==='valid'){
         const beforeLanguage=logins.length;
         await page.locator('#console-language').selectOption('en');
@@ -259,7 +276,7 @@ try {
         send({misc:{permission_info:{permission:4,enabled:true}}});await page.locator('#files-open').waitFor({state:'visible'});
       }
       const stats = page.locator(phone ? "#phone-state + small" : "#status + small");
-      await stats.filter({hasText: /VP9 .* FPS .* Mbit\/s/}).waitFor({state:"attached"});
+      await stats.filter({hasText: /VP9 .* FPS .* Mbit\/s .* RTT 87 ms .*Первый кадр .*Очередь/}).waitFor({state:"attached"});
       await page.locator(phone?'#phone-end':'#disconnect').click();await page.locator('#connect:enabled').waitFor();
       assert.equal(await stats.count(), 0);
       if(phone){
@@ -373,5 +390,5 @@ try {
     assert.deepEqual(errors,[]);
     await context.close();
   }
-  console.log('BROWSER_PROTOCOL_OK: encrypted VP9 session, desktop regression, mobile cursor/centred zoom tracking with edge clamps and direct-touch regression, native keyboard and optional menu keys/viewport, IME/Enter, touch/pinch/drag, text/modifiers, display/quality, confirmed SAS, orientation, optional Wake Lock, bounded recovery/expiry/key/salt/rejection/reload, view-only, disconnect, one-use reload storage consumed/expired/rejected');
+  if (!benchmark) console.log('BROWSER_PROTOCOL_OK: encrypted VP9 session, desktop regression, mobile cursor/centred zoom tracking with edge clamps and direct-touch regression, native keyboard and optional menu keys/viewport, IME/Enter, touch/pinch/drag, text/modifiers, display/quality, confirmed SAS, orientation, optional Wake Lock, bounded recovery/expiry/key/salt/rejection/reload, view-only, disconnect, one-use reload storage consumed/expired/rejected');
 } finally { await browser.close(); }

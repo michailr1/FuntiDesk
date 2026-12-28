@@ -34,6 +34,15 @@ pub fn is_virtual_display_supported() -> bool {
     }
 }
 
+// FUNTIDESK: headless capture and privacy requests can arrive remotely.
+// Only the receiving computer may opt in to installing a driver.
+fn require_driver_install_permission() -> ResultType<()> {
+    if !hbb_common::config::Config::get_bool_option("allow-funti-monitor-driver") {
+        bail!("Virtual monitor driver installation is disabled in local security settings.");
+    }
+    Ok(())
+}
+
 pub fn plug_in_headless() -> ResultType<()> {
     match IDD_IMPL {
         IDD_IMPL_RUSTDESK => rustdesk_idd::plug_in_headless(),
@@ -163,6 +172,7 @@ pub mod rustdesk_idd {
         }
 
         fn install_update_driver(&mut self) -> ResultType<()> {
+            super::require_driver_install_permission()?;
             if let Err(e) = virtual_display::create_device() {
                 if !e.to_string().contains("Device is already created") {
                     bail!("Create device failed {}", e);
@@ -508,6 +518,7 @@ pub mod amyuni_idd {
             return Ok(false);
         }
 
+        super::require_driver_install_permission()?;
         if let Ok(Some(work_dir)) = get_deviceinstaller64_work_dir() {
             if crate::platform::windows::is_x64() {
                 log::info!("Installing driver by deviceinstaller64.exe");

@@ -20,7 +20,10 @@ function monitorVideo(session) {
     const rates = session.stats.sample(performance.now());
     if (!rates || !session.firstFrame || active !== session) return;
     line.textContent = 'VP9 · ' + canvas.width + '×' + canvas.height +
-      ' · ' + rates.fps.toFixed(1) + ' FPS · ' + rates.mbps.toFixed(2) + ' Mbit/s';
+      ' · ' + rates.fps.toFixed(1) + ' FPS · ' + rates.mbps.toFixed(2) + ' Mbit/s' +
+      (session.stats.rttMs === null ? '' : ' · RTT ' + session.stats.rttMs + ' ms') +
+      ' · ' + t('Первый кадр') + ' ' + session.stats.firstFrameMs + ' ms' +
+      ' · ' + t('Очередь') + ' ' + rates.peakQueue;
   }, 1000);
   session.onStatsStop = () => { clearInterval(timer); line.remove(); };
 }
@@ -63,6 +66,7 @@ window.addEventListener('pageshow', (event) => {
 const buttons = new Set(); const keys = new Map();
 const modifier = (e) => [e.altKey && controls.Alt, e.ctrlKey && controls.Control, e.shiftKey && controls.Shift, e.metaKey && controls.Meta].filter(Boolean);
 function release() {
+  active?.inputs.flush();
   for (const [code, key] of keys) active?.input({ key_event: { ...key, down: false } });
   keys.clear();
   for (const button of buttons) active?.input({ mouse_event: { mask: 2 | (button << 3) } });

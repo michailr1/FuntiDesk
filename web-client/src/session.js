@@ -1,15 +1,25 @@
+import { InputQueue } from './input-queue.js';
 import { VideoStats } from './video-stats.js';
 import {t, language} from './i18n.js';
 import { Socket } from './socket.js';
 import { ready, wire, rendezvous, SERVER_KEY, handshake, passwordProof, wipe } from './protocol.js';
 
+// 1.5.5 is the first Web client acknowledging each VP9 packet separately.
+const WEB_VERSION = '1.5.5';
+const VP9 = { codec: 'vp09.00.10.08', optimizeForLatency: true };
 const ORIGIN = 'wss://desk.funti.cc';
 export class Session {
   constructor(canvas, onState) {
     this.stats = new VideoStats();
+    this.inputs = new InputQueue(value => {
+      if (!this.canInput()) return;
+      try { this.socket.send(value); } catch { this.fail('connection_closed'); }
+    });
     this.canvas = canvas; this.onState = onState; this.closed = false;
     this.sockets = []; this.keys = null; this.decoder = null; this.connected = false; this.firstFrame = false;
     this.keyboard = null; this.filesAllowed = null; this.screen = { x: 0, y: 0 }; this.pendingFrames = 0;
+    this.packetSizes = [];
+    this.lastDraw = -Infinity;
   }
   async start(id, password, recovery = null) {
     await ready;
@@ -19,11 +29,11 @@ export class Session {
     const capability = await VideoDecoder.isConfigSupported({ codec: 'vp09.00.10.08' });
     if (!capability.supported || this.closed) throw new Error('unsupported_browser');
     this.decoder = new VideoDecoder({ output: (frame) => this.draw(frame), error: () => this.fail('video_error') });
-    this.decoder.configure({ codec: 'vp09.00.10.08', optimizeForLatency: true });
+    this.decoder.configure(VP9);
     this.onState(t('Соединяемся с компьютером…'));
     const signal = new Socket(ORIGIN + '/ws/rendezvous', rendezvous); this.sockets.push(signal);
     await signal.opened;
-    signal.send({ punch_hole_request: { id, licence_key: SERVER_KEY, conn_type: 0, nat_type: 2, force_relay: true, version: '1.5.0' } });
+    signal.send({ punch_hole_request: { id, licence_key: SERVER_KEY, conn_type: 0, nat_type: 2, force_relay: true, version: WEB_VERSION } });
     const reply = await signal.next(); signal.close();
     const relay = reply.relay_response;
     if (!relay?.uuid || !relay.pk?.length || relay.refuse_reason) throw new Error('computer_unavailable');
@@ -44,7 +54,7 @@ export class Session {
     if (this.closed) { wipe(proof); return; }
     try {
       socket.send({ login_request: { username: id, my_id: recovery?.auth.clientId || 'web-' + crypto.randomUUID(), ...(recovery ? { session_id: recovery.auth.sessionId } : {}), my_name: 'FuntiDesk Web',
-        password: proof, version: '1.5.0', my_platform: 'Web', video_ack_required: true,
+        password: proof, version: WEB_VERSION, my_platform: 'Web', video_ack_required: true,
         option: { image_quality: 3, show_remote_cursor: 2, disable_audio: 2, disable_clipboard: 2, enable_file_transfer: 1,
           disable_camera: 2, supported_decoding: { ability_vp9: 1, prefer: 1 }, custom_fps: 30 },
       } });
@@ -65,23 +75,46 @@ export class Session {
         this.onState(t('Подключено. Нажмите на экран для управления.'), true);
       }
       if (message.cursor_position) this.onCursor?.(message.cursor_position);
-      if (message.test_delay && !message.test_delay.from_client) socket.send({ test_delay: message.test_delay });
+      if (message.test_delay && !message.test_delay.from_client) {
+        const delay = message.test_delay.last_delay;
+        if (delay > 0) this.stats.rttMs = delay;
+        socket.send({ test_delay: message.test_delay });
+      }
       if (message.misc?.permission_info && (message.misc.permission_info.permission || 0) === 0) {
         this.keyboard = message.misc.permission_info.enabled === true;
-        if (!this.keyboard) this.onState(t('Компьютер разрешил только просмотр.'), true);
+        if (!this.keyboard) {
+          this.inputs.reset();
+          this.onState(t('Компьютер разрешил только просмотр.'), true);
+        }
       }
       if (message.misc?.permission_info?.permission === 4) { this.filesAllowed = message.misc.permission_info.enabled === true; this.onFilePermission?.(); }
       if (message.misc?.close_reason) throw new Error('remote_closed');
-      if (message.misc?.switch_display) { this.screen = message.misc.switch_display; this.decoder.reset(); this.decoder.configure({ codec: 'vp09.00.10.08', optimizeForLatency: true }); }
+      if (message.misc?.switch_display) this.switchScreen(message.misc.switch_display);
       if (message.video_frame && this.connected) this.video(message.video_frame);
     }
   }
+  switchScreen(screen) {
+    this.inputs.reset();
+    this.screen = screen;
+    this.decoder.reset();
+    this.decoder.configure(VP9);
+    this.pendingFrames = 0;
+    // A reset cancels outstanding output callbacks. Return those packet
+    // credits before accepting frames from the next display.
+    for (let i = 0; i < this.packetSizes.length; i++) {
+      this.socket.send({ misc: { video_received: true } });
+    }
+    this.packetSizes.length = 0;
+    this.lastDraw = -Infinity;
+  }
   video(video) {
     if (!video.vp9s?.frames?.length || video.vp9s.frames.length > 128) throw new Error('unsupported_video');
-    if (this.decoder.decodeQueueSize > 60) throw new Error('video_overflow');
+    if (this.decoder.decodeQueueSize > 60 || this.pendingFrames > 60) throw new Error('video_overflow');
+    this.packetSizes.push(video.vp9s.frames.length);
     for (const frame of video.vp9s.frames) {
       if (!frame.data?.length || !Number.isSafeInteger(Number(frame.pts || 0))) throw new Error('invalid_video');
       this.pendingFrames++;
+      this.stats.peakQueue = Math.max(this.stats.peakQueue, this.pendingFrames);
       this.stats.bytes += frame.data.length;
       this.decoder.decode(new EncodedVideoChunk({ type: frame.key ? 'key' : 'delta', timestamp: Number(frame.pts || 0) * 1000, data: frame.data }));
     }
@@ -91,20 +124,34 @@ export class Session {
       if (this.closed) return;
       const { displayWidth: w, displayHeight: h } = frame;
       if (w <= 0 || h <= 0 || w > 8192 || h > 8192 || w * h > 33554432) { this.fail('invalid_video'); return; }
-      const resized = this.canvas.width !== w || this.canvas.height !== h;
-      this.canvas.width = w; this.canvas.height = h;
-      if (resized) this.onScreen?.();
-      this.canvas.getContext('2d', { alpha: false }).drawImage(frame, 0, 0);
-      this.stats.draws++;
-      if (!this.firstFrame) this.onFirstFrame?.();
-      this.firstFrame = true;
-      if (--this.pendingFrames === 0) this.socket.send({ misc: { video_received: true } });
+      const now = performance.now();
+      this.pendingFrames--;
+      // Decode all references. While catching up, paint at most once per
+      // 16 ms, always showing the final frame even when the screen goes idle.
+      if (!this.pendingFrames || now - this.lastDraw >= 16) {
+        if (this.canvas.width !== w || this.canvas.height !== h) {
+          this.canvas.width = w;
+          this.canvas.height = h;
+          this.onScreen?.();
+        }
+        this.canvas.getContext('2d', { alpha: false }).drawImage(frame, 0, 0);
+        this.lastDraw = now;
+        this.stats.drawn(performance.now());
+        if (!this.firstFrame) this.onFirstFrame?.();
+        this.firstFrame = true;
+      }
+      // The host sends a VideoFrame packet, possibly with several VP9 chunks.
+      if (--this.packetSizes[0] === 0) {
+        this.packetSizes.shift();
+        this.socket.send({ misc: { video_received: true } });
+      }
     } catch { this.fail('video_error'); } finally { frame.close(); }
   }
+  canInput() {
+    return !this.closed && this.connected && this.firstFrame && this.keyboard;
+  }
   input(value) {
-    if (!this.closed && this.connected && this.firstFrame && this.keyboard) {
-      try { this.socket.send(value); } catch { this.fail('connection_closed'); }
-    }
+    if (this.canInput()) this.inputs.push(value);
   }
   configure(misc) {
     if (!this.closed && this.connected && this.firstFrame) {
@@ -114,6 +161,7 @@ export class Session {
   fail(code) { this.failure = code; this.close(); this.onState(errorText(code)); }
   close() {
     if (this.closed) return;
+    this.inputs.reset();
     this.onStatsStop?.();
     this.closed = true; this.connected = false; this.filesAllowed = false; this.onFilePermission?.(); this.keyboard = false;
     for (const socket of this.sockets) socket.close();
