@@ -143,6 +143,12 @@
 
 APK для телефонов arm64 — в релизах `funtidesk-android-<коммит>` (pre-release) на [странице релизов](../../releases). Подпись отладочная: ставится вручную из файла, для проверки. Подробности — [docs/ANDROID.md](docs/ANDROID.md).
 
+## macOS и iOS (тестовые сборки)
+
+[Для Mac](../../releases?q=funtidesk-macos-&expanded=true) скачайте ZIP под свой процессор. В меню Apple → «Об этом Mac» посмотрите строку «Чип» или «Процессор». Для Apple Silicon выберите `arm64` (macOS 12.3 и новее), для Intel — `x86_64` (macOS 10.14 и новее). Приложения без подписи Developer ID и нотариального заверения Apple.
+
+[Для iPhone и iPad](../../releases?q=funtidesk-ios-&expanded=true) доступен IPA для iOS 15 и новее. Перед установкой его нужно подписать своим сертификатом разработчика Apple с профилем для устройства. Для подключения без установки откройте [веб-клиент](https://desk.funti.cc/connect/) в Safari.
+
 ## Состояние
 
 | | |
@@ -163,7 +169,8 @@ APK для телефонов arm64 — в релизах `funtidesk-android-<к
 | Журнал подключений, включение по сети | выпущено 2026-11-13 |
 | Linux | тестовая сборка `.deb`, проверка на Kali идёт |
 | Android | тестовая сборка, проверка на телефоне впереди |
-| iPhone | через браузер (desk.funti.cc/connect/); отдельного приложения не будет без платной учётной записи Apple |
+| iPhone и iPad | Safari или тестовый IPA под самостоятельную подпись |
+| macOS | тестовые ZIP для Apple Silicon и Intel |
 
 Публичный статус — [docs/ROADMAP.md](docs/ROADMAP.md).
 
