@@ -105,6 +105,8 @@ mod funti_service;
 pub(crate) mod installer_files;
 mod installer_handoff;
 mod installer_shell;
+pub(crate) mod monitor_driver;
+mod monitor_package;
 pub(crate) mod keyboard;
 mod verified_update;
 mod msi_registry;

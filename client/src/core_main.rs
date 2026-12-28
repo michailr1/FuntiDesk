@@ -165,6 +165,10 @@ pub fn core_main() -> Option<CoreMainAction> {
         flutter_args.retain(|arg| arg != "--install");
     }
     if args.len() > 0 {
+        #[cfg(windows)]
+        if args.len() == 1 && args[0] == crate::platform::windows::monitor_driver::ARG {
+            std::process::exit(crate::platform::windows::monitor_driver::run() as i32);
+        }
         if args[0] == "--version" {
             // FUNTIDESK: the same version as in "About".
             println!("{}-ft.{}", crate::VERSION, crate::FUNTI_BUILD);

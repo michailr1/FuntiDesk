@@ -1930,6 +1930,9 @@ class RustdeskImpl {
     throw UnimplementedError("sessionPrinterResponse");
   }
 
+  Future<String> mainFuntiMonitorDriver({required bool install, dynamic hint}) async =>
+      'unsupported';
+
   Future<String> mainGetCommon({required String key, dynamic hint}) {
     throw UnimplementedError("mainGetCommon");
   }
