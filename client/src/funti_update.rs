@@ -63,7 +63,7 @@ pub fn is_newer(build: u32) -> bool {
     crate::FUNTI_BUILD == 0 || build > crate::FUNTI_BUILD
 }
 
-fn http() -> ResultType<reqwest::blocking::Client> {
+pub(crate) fn http() -> ResultType<reqwest::blocking::Client> {
     // GitHub answers releases/latest/download with redirects to its own
     // storage. Follow them only within GitHub, only over HTTPS.
     let policy = reqwest::redirect::Policy::custom(|attempt| {

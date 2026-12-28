@@ -406,7 +406,6 @@ pub mod amyuni_idd {
         um::shellapi::ShellExecuteA,
     };
 
-    const INF_PATH: &str = r#"usbmmidd_v2\usbmmIdd.inf"#;
     const INTERFACE_GUID: GUID = GUID {
         Data1: 0xb5ffd75f,
         Data2: 0xda40,
@@ -428,7 +427,6 @@ pub mod amyuni_idd {
     static PRIVACY_INITIALIZATION_PENDING: atomic::AtomicBool = atomic::AtomicBool::new(false);
 
     lazy_static::lazy_static! {
-        static ref LOCK: Arc<Mutex<()>> = Default::default();
         static ref LAST_PLUG_IN_HEADLESS_TIME: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
     }
     const VIRTUAL_DISPLAY_MAX_COUNT: usize = 4;
@@ -504,46 +502,20 @@ pub mod amyuni_idd {
         Ok(())
     }
 
-    // If the driver is installed by "deviceinstaller64.exe", the driver will be installed asynchronously.
-    // The caller must wait some time before using the driver.
-    // Returns whether this call started driver installation.
-    fn check_install_driver(is_async: &mut bool) -> ResultType<bool> {
-        let _l = LOCK.lock().unwrap();
-        let drivers = windows::get_display_drivers();
-        if drivers
-            .iter()
-            .any(|(s, c)| s == super::AMYUNI_IDD_DEVICE_STRING && *c == 0)
-        {
-            *is_async = false;
-            return Ok(false);
-        }
+    pub(crate) fn driver_ready() -> bool {
+        windows::get_display_drivers().iter().any(|(s, c)| {
+            s.trim_end_matches('\0') == super::AMYUNI_IDD_DEVICE_STRING.trim_end_matches('\0')
+                && *c == 0
+        })
+    }
 
-        super::require_driver_install_permission()?;
-        if let Ok(Some(work_dir)) = get_deviceinstaller64_work_dir() {
-            if crate::platform::windows::is_x64() {
-                log::info!("Installing driver by deviceinstaller64.exe");
-                install_if_x86_on_x64(&work_dir, "install usbmmidd.inf usbmmidd")?;
-                *is_async = true;
-                return Ok(true);
-            }
+    // Remote display, headless and privacy requests can only use an installed driver.
+    fn require_driver() -> ResultType<()> {
+        if !driver_ready() {
+            PRIVACY_INITIALIZATION_PENDING.store(true, atomic::Ordering::Relaxed);
+            bail!("Install the virtual monitor driver in FuntiDesk settings on the host.");
         }
-
-        let exe_file = std::env::current_exe()?;
-        let Some(cur_dir) = exe_file.parent() else {
-            bail!("Cannot get parent of current exe file");
-        };
-        let inf_path = cur_dir.join(INF_PATH);
-        if !inf_path.exists() {
-            bail!("Driver inf file not found.");
-        }
-        let inf_path = inf_path.to_string_lossy().to_string();
-
-        log::info!("Installing driver by SetupAPI");
-        let mut reboot_required = false;
-        let _ =
-            unsafe { win_device::install_driver(&inf_path, HARDWARE_ID, &mut reboot_required)? };
-        *is_async = false;
-        Ok(true)
+        Ok(())
     }
 
     pub fn reset_all() -> ResultType<()> {
@@ -592,7 +564,6 @@ pub mod amyuni_idd {
     // Because user can wait for a while to plug in a monitor.
     fn plug_in_monitor_(
         add: bool,
-        is_driver_async_installed: bool,
         wait_timeout: Option<Duration>,
     ) -> ResultType<()> {
         let timeout = Duration::from_secs(3);
@@ -604,15 +575,13 @@ pub mod amyuni_idd {
                     break;
                 }
                 Err(e) => {
-                    if is_driver_async_installed {
-                        if let win_device::DeviceError::WinApiLastErr(_, e2) = &e {
-                            if e2.raw_os_error() == Some(ERROR_NO_MORE_ITEMS as _) {
-                                if now.elapsed() < timeout {
-                                    std::thread::sleep(Duration::from_millis(100));
-                                    continue;
-                                }
-                            }
-                        }
+                    // The device interface may appear shortly after SetupAPI reports success.
+                    if matches!(&e, win_device::DeviceError::WinApiLastErr(_, err)
+                        if err.raw_os_error() == Some(ERROR_NO_MORE_ITEMS as _))
+                        && now.elapsed() < timeout
+                    {
+                        std::thread::sleep(Duration::from_millis(100));
+                        continue;
                     }
                     return Err(e.into());
                 }
@@ -658,27 +627,19 @@ pub mod amyuni_idd {
         *tm = Some(Instant::now());
         drop(tm);
 
-        let mut is_async = false;
-        if let Err(e) = check_install_driver(&mut is_async) {
-            log::error!("Failed to install driver: {}", e);
-            bail!("Failed to install driver.");
-        }
+        require_driver()?;
 
-        plug_in_monitor_(true, is_async, Some(Duration::from_millis(3_000)))
+        plug_in_monitor_(true, Some(Duration::from_millis(3_000)))
     }
 
     pub fn plug_in_monitor() -> ResultType<()> {
-        let mut is_async = false;
-        if let Err(e) = check_install_driver(&mut is_async) {
-            log::error!("Failed to install driver: {}", e);
-            bail!("Failed to install driver.");
-        }
+        require_driver()?;
 
         if get_monitor_count() == VIRTUAL_DISPLAY_MAX_COUNT {
             bail!("There are already {VIRTUAL_DISPLAY_MAX_COUNT} monitors plugged in.");
         }
 
-        plug_in_monitor_(true, is_async, None)
+        plug_in_monitor_(true, None)
     }
 
     fn privacy_initialization_capturer(reason: &str) -> ResultType<scrap::Capturer> {
@@ -846,14 +807,11 @@ pub mod amyuni_idd {
         if windows::get_device_names(None).is_empty() {
             bail!(crate::privacy_mode::NO_PHYSICAL_DISPLAYS);
         }
-        let mut is_async = false;
-        if check_install_driver(&mut is_async)? {
-            PRIVACY_INITIALIZATION_PENDING.store(true, atomic::Ordering::Relaxed);
-        }
+        require_driver()?;
         if get_monitor_count() == VIRTUAL_DISPLAY_MAX_COUNT {
             bail!("There are already {VIRTUAL_DISPLAY_MAX_COUNT} monitors plugged in.");
         }
-        plug_in_monitor_(true, is_async, Some(PRIVACY_MONITOR_TIMEOUT))?;
+        plug_in_monitor_(true, Some(PRIVACY_MONITOR_TIMEOUT))?;
         // Complete observation even if cancelled, so a retry can reuse the result.
         if let Err(error) = finish_privacy_initialization() {
             let cleanup = cleanup_prepared_monitor();
@@ -1051,7 +1009,7 @@ mod windows {
             cfgmgr32::{CM_Get_DevNode_Status, CR_SUCCESS},
             cguid::GUID_NULL,
             setupapi::{
-                SetupDiEnumDeviceInfo, SetupDiGetClassDevsW, SetupDiGetDeviceRegistryPropertyW,
+                SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW, SetupDiGetDeviceRegistryPropertyW,
                 SP_DEVINFO_DATA,
             },
             wingdi::{
@@ -1222,6 +1180,7 @@ mod windows {
             device_index += 1;
         }
 
+        unsafe { SetupDiDestroyDeviceInfoList(device_info_set) };
         display_drivers
     }
 }

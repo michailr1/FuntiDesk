@@ -1275,6 +1275,17 @@ pub fn main_get_version() -> String {
     get_version()
 }
 
+/// FUNTIDESK: local settings only. Querying the status never launches UAC.
+pub fn main_funti_monitor_driver(install: bool) -> String {
+    #[cfg(windows)]
+    return crate::platform::windows::monitor_driver::action(install).to_owned();
+    #[cfg(not(windows))]
+    {
+        let _ = install;
+        "unsupported".to_owned()
+    }
+}
+
 /// FUNTIDESK (ADR-007): JSON `{version, build, available, unsupported}` or
 /// `{error}`. `unsupported` is a translation key, empty if this copy can
 /// update itself.

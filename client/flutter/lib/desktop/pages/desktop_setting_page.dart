@@ -38,6 +38,7 @@ import 'package:url_launcher/url_launcher_string.dart';
 
 import '../../common/widgets/dialog.dart';
 import '../../common/widgets/login.dart';
+import '../../utils/multi_window_manager.dart' show rustDeskWinManager;
 
 const double _kTabWidth = 200;
 const double _kTabHeight = 42;
@@ -1142,13 +1143,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                 if (widget.part == _FuntiPart.main) ...[
                   password(context),
                   permissions(context),
-                  // FUNTIDESK: opt in locally before a session can install a driver.
-                  if (isWindows && bind.mainIsInstalled())
-                    _Card(title: 'funti-monitor-driver', children: [
-                      _OptionCheckBox(context, 'funti-monitor-driver-allow',
-                          'allow-funti-monitor-driver', enabled: !locked),
-                      _funtiNote('funti-monitor-driver-note'),
-                    ]),
+                  if (isWindows) _FuntiMonitorDriver(locked: locked),
                   // FUNTIDESK (ADR-020): journal of incoming connections.
                   _Card(title: 'funti-journal-title', children: [
                     _funtiNote('funti-journal-note'),
@@ -2742,6 +2737,69 @@ class __PrinterState extends State<_Printer> {
         isServer: false,
         enabled: printerOptions.action != kValuePrinterIncomingJobDismiss,
       )
+    ]);
+  }
+}
+
+class _FuntiMonitorDriver extends StatefulWidget {
+  final bool locked;
+  const _FuntiMonitorDriver({required this.locked});
+
+  @override
+  State<_FuntiMonitorDriver> createState() => _FuntiMonitorDriverState();
+}
+
+class _FuntiMonitorDriverState extends State<_FuntiMonitorDriver> {
+  String status = 'checking';
+  bool pending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    request(false);
+  }
+
+  Future<void> request(bool install) async {
+    if (pending || (install && widget.locked)) return;
+    setState(() {
+      pending = true;
+      status = install ? 'busy' : 'checking';
+    });
+    String result;
+    try {
+      result = await bind.mainFuntiMonitorDriver(install: install);
+    } catch (_) {
+      result = 'failed';
+    }
+    if (!mounted) return;
+    setState(() {
+      pending = false;
+      status = result;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final installApp = status == 'unsupported' &&
+        !bind.mainIsInstalled() && !bind.isDisableInstallation();
+    final refresh = const ['unsupported', 'busy', 'reboot'].contains(status);
+    return _Card(title: 'funti-monitor-driver', children: [
+      _funtiNote('funti-monitor-$status'),
+      if (installApp)
+        OutlinedButton(
+          onPressed: () async {
+            await rustDeskWinManager.closeAllSubWindows();
+            bind.mainGotoInstall();
+          },
+          child: Text('${translate("Install")} FuntiDesk'),
+        ).marginOnly(left: _kContentHMargin, top: 8)
+      else if (status != 'ready' && !pending)
+        OutlinedButton(
+          onPressed: widget.locked ? null : () => request(!refresh),
+          child: Text(translate(refresh ? 'Refresh' : 'funti-monitor-install')),
+        ).marginOnly(left: _kContentHMargin, top: 8),
+      if (pending)
+        const LinearProgressIndicator().marginOnly(left: _kContentHMargin, top: 8),
     ]);
   }
 }
