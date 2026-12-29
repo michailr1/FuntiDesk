@@ -475,6 +475,8 @@ pub enum Data {
     // installed FuntiDesk; the answer is "ok:<version>" or "err:<reason>".
     #[cfg(windows)]
     FuntiUpdateService(String),
+    #[cfg(windows)]
+    FuntiMonitorInstall(Option<String>),
     #[cfg(feature = "flutter")]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     SwitchSidesBack,
@@ -1339,6 +1341,15 @@ async fn handle(data: Data, stream: &mut Connection) {
             allow_err!(stream.send(&Data::FuntiJournal(clear, Some(json))).await);
         }
         #[cfg(windows)]
+        Data::FuntiMonitorInstall(None) => {
+            let result = tokio::task::spawn_blocking(
+                crate::virtual_display_manager::amyuni_idd::install_from_service,
+            )
+            .await
+            .unwrap_or("funti-monitor-failed");
+            allow_err!(stream.send(&Data::FuntiMonitorInstall(Some(result.into()))).await);
+        }
+        #[cfg(windows)]
         Data::FuntiUpdateService(_) => {
             let answer = match tokio::task::spawn_blocking(crate::funti_update::start_service).await {
                 Ok(Ok(version)) => format!("ok:{version}"),
@@ -1990,6 +2001,17 @@ where
                 bail!("reset by the peer");
             }
         }
+    }
+}
+
+#[cfg(windows)]
+#[tokio::main(flavor = "current_thread")]
+pub async fn install_monitor_blocking() -> ResultType<String> {
+    let mut c = connect(1000, "").await?;
+    c.send(&Data::FuntiMonitorInstall(None)).await?;
+    match c.next_timeout(120_000).await? {
+        Some(Data::FuntiMonitorInstall(Some(status))) => Ok(status),
+        _ => bail!("No monitor installation status from the service"),
     }
 }
 
