@@ -393,6 +393,9 @@ pub mod rustdesk_idd {
 }
 
 pub mod amyuni_idd {
+    mod package;
+    pub(crate) use package::install_from_service;
+
     use super::windows;
     use crate::platform::{reg_display_settings, win_device};
     use hbb_common::{bail, lazy_static, log, tokio::time::Instant, ResultType};

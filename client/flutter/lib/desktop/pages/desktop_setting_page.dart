@@ -1120,6 +1120,29 @@ class _Safety extends StatefulWidget {
 }
 
 class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
+  bool _installingMonitor = false;
+  String _monitorResult = '';
+
+  Future<void> _installMonitor() async {
+    if (locked || _installingMonitor) return;
+    setState(() {
+      _installingMonitor = true;
+      _monitorResult = '';
+    });
+    var status = 'funti-monitor-unavailable';
+    try {
+      final result = await bind.mainGetCommon(key: 'funti-monitor-install');
+      if (result.startsWith('funti-monitor-')) status = result;
+    } catch (e) {
+      debugPrint('Monitor driver request failed: $e');
+    }
+    if (!mounted) return;
+    setState(() {
+      _installingMonitor = false;
+      _monitorResult = status;
+    });
+  }
+
   @override
   bool get wantKeepAlive => true;
   bool locked = bind.mainIsInstalled();
@@ -1148,6 +1171,16 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                       _OptionCheckBox(context, 'funti-monitor-driver-allow',
                           'allow-funti-monitor-driver', enabled: !locked),
                       _funtiNote('funti-monitor-driver-note'),
+                      _funtiNote('funti-monitor-package'),
+                      OutlinedButton(
+                        onPressed: locked || _installingMonitor
+                            ? null
+                            : _installMonitor,
+                        child: Text(translate(_installingMonitor
+                            ? 'funti-monitor-wait'
+                            : 'funti-monitor-install')),
+                      ).marginOnly(left: _kContentHMargin, top: 6),
+                      if (_monitorResult.isNotEmpty) _funtiNote(_monitorResult),
                     ]),
                   // FUNTIDESK (ADR-020): journal of incoming connections.
                   _Card(title: 'funti-journal-title', children: [

@@ -2999,6 +2999,11 @@ pub fn main_get_printer_names() -> SyncReturn<String> {
 }
 
 pub fn main_get_common(key: String) -> String {
+    #[cfg(windows)]
+    if key == "funti-monitor-install" {
+        return crate::ipc::install_monitor_blocking()
+            .unwrap_or_else(|_| "funti-monitor-unavailable".into());
+    }
     if key == "is-printer-installed" {
         #[cfg(target_os = "windows")]
         {
